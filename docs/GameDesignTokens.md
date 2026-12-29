@@ -420,7 +420,7 @@ flowchart TD
     R --> C
 
     C <--> WebStudio["Web GUI Studio (GitHub Pages)<br/>무설치 쇼케이스 · 프리셋 조합 · 타임라인 피드백 · 번들 다운로드"]
-    C <--> DesktopStudio["Desktop Studio App (Tauri v2)<br/>로컬 프로젝트 열기 · 실시간 파일/피드백 감시 · 핸드오프 출력"]
+    C <--> DesktopStudio["Desktop Studio App (Electron)<br/>로컬 프로젝트 열기 · 실시간 파일/피드백 감시 · 핸드오프 출력"]
     C <--> Agent["Agent-First Interface<br/>Agent Skill (SKILL.md) · CLI · MCP Server"]
 
     WebStudio -- "Handoff Pack / Feedback" --> Agent
@@ -446,9 +446,9 @@ flowchart TD
 
 ### 9.2 Web & Desktop Studio (단일 UI 코드베이스, 이중 배포)
 
-`Vite + TypeScript`로 작성된 동일한 스튜디오 프론트엔드를 **정적 웹(GitHub Pages)**과 **경량 네이티브 데스크탑 프로그램(Tauri v2)** 두 형태로 모두 빌드한다.
+`Vite + TypeScript`로 작성된 동일한 스튜디오 프론트엔드를 **정적 웹(GitHub Pages)**과 **네이티브 데스크탑 프로그램(Electron)** 두 형태로 모두 빌드한다.
 - **Web 버전**: 설치 없이 웹 브라우저에서 테마·연출·절차적 사운드·피드백 모드를 체험하고 Handoff Pack을 내려받는 오픈소스 진입점.
-- **Desktop 버전**: 수 MB 수준의 가벼운 실행 파일로 동작하며, 브라우저 샌드박스 제약 없이 로컬 게임 프로젝트(예: Unreal `Source/` 또는 디자인 폴더)를 직접 열어 파일을 읽고 쓰고 외부 코딩 에이전트의 수정 내역을 실시간으로 반영한다.
+- **Desktop 버전**: Windows용 포터블 실행 파일(Electron)로 동작하며, 브라우저 샌드박스 제약 없이 로컬 게임 프로젝트(예: Unreal `Source/` 또는 디자인 폴더)를 직접 열어 파일을 읽고 쓰고 외부 코딩 에이전트의 수정 내역을 실시간으로 반영한다.
 - **단일 시계열(Master Clock) 연출 렌더러**: 모든 모션·파티클·오디오 큐가 하나의 제어 가능한 타임라인 클럭 위에서 구동되어, 피드백 모드에서 **언제든 일시정지·프레임 단위 탐색(Scrubbing)·리플레이**가 가능하다.
 
 ### 9.3 Agent-First 연동 (Skill · CLI · MCP · Handoff Pack)
@@ -571,7 +571,7 @@ GameDesignTokens/
 │   ├── cli/                   # `gdt` CLI 도구 (에이전트 및 로컬 워크스페이스 제어)
 │   └── exporters/             # 토큰 값 참고 파일 (Web CSS, C++, GDScript, USS) — 엔진 어댑터 아님
 │
-├── studio/                    # GUI 워크벤치 (정적 웹 & Tauri 데스크탑 앱 공용 UI)
+├── studio/                    # GUI 워크벤치 (정적 웹 & Electron 데스크탑 앱 공용 UI)
 │   ├── index.html
 │   ├── src/
 │   │   ├── composer/          # 스타일 & 프리셋 조합 UI
@@ -579,7 +579,7 @@ GameDesignTokens/
 │   │   ├── feedback-lab/      # 전 장르 상황 연출 시연기 (Canvas/WebGL + 절차적 신스 오디오)
 │   │   ├── workspace-bridge/  # 로컬 파일 열기·감시(Hot-Reload) 브리지 (Desktop / Local Dev)
 │   │   └── handoff/           # 엔진 중립 구현 가이드 · Handoff Pack 내보내기
-│   ├── src-tauri/             # 경량 데스크탑 프로그램 래퍼 (Tauri v2)
+│   ├── electron/              # 데스크탑 프로그램 래퍼 (Electron)
 │   └── styles/
 │
 ├── skills/                    # AI 코딩 에이전트용 Skill 패키지 (즉시 설치·사용 가능)
@@ -603,7 +603,7 @@ GameDesignTokens/
 | 데이터 원본 | JSON + JSON Schema | DTCG 호환 기본 타입 + 게임 전용 확장 스키마 |
 | Core & CLI | **경량 TypeScript** (Node ESM) | 스키마 확장성을 위한 엄격한 타입 + 무거운 런타임 의존성 배제 (Web/Desktop/CLI 공용) |
 | Studio UI (Web) | **Vite + 경량 TypeScript** | GitHub Pages 정적 웹 배포 및 빠른 로컬 개발 서버 |
-| Studio App (Desktop) | **Tauri v2** | 웹 UI 코드베이스를 그대로 재사용하는 초경량 네이티브 데스크탑 프로그램 (로컬 프로젝트 폴더 직접 접근·감시) |
+| Studio App (Desktop) | **Electron** | 웹 UI 코드베이스를 그대로 재사용하는 네이티브 데스크탑 프로그램 (로컬 프로젝트 폴더 직접 접근·감시) |
 | 연출 & 사운드 렌더러 | CSS + Web Animations + Canvas/WebGL + **Web Audio 절차적 합성** | 저작권 자유 및 파라미터 기반 실시간 변조, Unreal `MetaSounds` 매핑 용이 |
 | AI 연동 (MVP) | **API 키 불필요 로컬 파일 연동** + `SKILL.md` / CLI | 외부 코딩 에이전트와 로컬 파일 실시간 공유 (유료 API 키 관리 불필요) |
 | 엔진 연동 | **어댑터 없음** | 엔진 중립 구현 가이드 + 토큰 값 참고 파일 (10절) |
@@ -626,7 +626,7 @@ GameDesignTokens/
 ### Phase 3. 웹 & 데스크탑 GUI 스튜디오 구축 (`Studio` + `Desktop App`)
 - 스타일/프리셋을 조합하고 실시간으로 비교하는 **Preset Composer** 구축
 - 게임 화면(인벤토리, 전투 HUD, 보상/3택 선택, 설정 등)을 선택해 즉시 조립·조작하는 **Mockup Canvas** 구축
-- **Tauri v2 데스크탑 프로그램** 패키징 및 로컬 워크스페이스 실시간 파일 감시(외부 AI 에이전트와 API 키 없이 양방향 협업) 구현, 웹 버전 GitHub Pages 배포
+- **Electron 데스크탑 프로그램** 패키징 및 로컬 워크스페이스 실시간 파일 감시(외부 AI 에이전트와 API 키 없이 양방향 협업) 구현, 웹 버전 GitHub Pages 배포
 
 ### Phase 4. Agent Skill · CLI 완성 및 전 장르 확장 (`Agent-First` + `Genre Packs`)
 - GUI 없이도 에이전트가 단독으로 스타일 조합·목업 생성·검증을 수행하는 **Agent Skill (`SKILL.md` + CLI)** 패키징
@@ -673,7 +673,7 @@ flowchart LR
 | [Patch.gg (`pch` / MCP / `pixelfx`)](https://docs.patch.gg/) | GUI 없이도 코딩 에이전트가 CLI·Skill·MCP로 리소스를 조합·프리뷰·이식하는 Agent-First 구조 |
 | [shadcn/ui & Registry](https://ui.shadcn.com/docs/registry) | 프리셋 조합 기반 커스터마이징 및 소스/스펙 단위의 유연한 배포 모델 |
 | [DTCG Format](https://www.designtokens.org/tr/2025.10/format/) | 플랫폼 독립적인 디자인 토큰 타입 및 참조(`$type`, `$value`) 표준 |
-| [Tauri v2](https://v2.tauri.app/) | 단일 웹 UI 코드베이스로 초경량 네이티브 데스크탑 앱 및 로컬 파일 시스템 연동 구현 |
+| [Electron](https://www.electronjs.org/) | 단일 웹 UI 코드베이스로 네이티브 데스크탑 앱 및 로컬 파일 시스템 연동 구현 |
 | [Agent Skills](https://agentskills.io/) & [MCP](https://modelcontextprotocol.io/) | AI 코딩 에이전트용 지식 패키징 및 컨텍스트 최적화 도구 인터페이스 |
 
 ---
@@ -682,7 +682,7 @@ flowchart LR
 
 | 항목 | 상태 | 확정 내용 |
 | --- | --- | --- |
-| **실행 환경** | **확정** | **웹(GitHub Pages) + 경량 데스크탑 프로그램(Tauri v2)** 동시 지원 + **Headless CLI / Skill / MCP** |
+| **실행 환경** | **확정** | **웹(GitHub Pages) + 데스크탑 프로그램(Electron)** 동시 지원 + **Headless CLI / Skill / MCP** |
 | **코어 & UI 스택** | **확정** | 스키마 확장성에 대비한 **경량 TypeScript + Vite** 기반 |
 | **사운드 연출** | **확정** | 저작권 자유 및 C++ 엔진 이식에 유리한 **절차적 합성(Procedural Synth)** 중심 |
 | **AI 연동 & 피드백** | **확정** | **API 키 불필요 로컬 파일 연동** + 연출 일시정지·프레임 스크러빙·비시각 트랙 선택을 지원하는 **차세대 타임라인 피드백 모드** |

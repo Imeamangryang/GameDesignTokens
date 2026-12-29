@@ -8,7 +8,7 @@
 
 ## 핵심 구성 (Registry & Studio Capabilities)
 
-- **7종 아키타입 테마 × 7종 장르 블루프린트 × 6축 37개 프리셋**: `graphite`, `frost`, `ticket`, `iron-gothic`, `pop-arcade`, `celestial-ink`, `retro-pixel` 및 4라운드 시각+사운드 **A/B 블라인드 취향 매치 위저드**, 6축 조화도 자동 교정(Auto-Fix), 개별 토큰(`OKLCH` · `Spring`) 정밀 오버라이드 지원.
+- **12종 아키타입 테마 × 7종 장르 블루프린트 × 6축 39개 프리셋**: `graphite`, `frost`, `ticket`, `iron-gothic`, `pop-arcade`, `celestial-ink`, `retro-pixel`, `cyber-chrome`, `royal-parchment`, `candy-casual`, `survival-industrial`, `minimal-nordic` 및 4라운드 시각+사운드 **A/B 블라인드 취향 매치 위저드**, 6축 조화도 자동 교정(Auto-Fix), 개별 토큰(`OKLCH` · `Spring`) 정밀 오버라이드 지원.
 - **9종 게임 네이티브 화면 목업 & 실시간 플로우 그래프**: `ArcFan` 카드 핸드, `RadialWheel` 퀵휠, `NodeGraph` 성좌 스킬트리, `PerspectiveTilt` 커맨드 메뉴, `AnchorSockets` 장비창 및 `WASD` 포커스 내비게이션, 월드 배경 명도/혼잡도(Clutter) 실시간 테스트, `screens/` 화면과 `gdt-workspace/` 커스텀 위젯·연출 핫리로드.
 - **시공간 피드백 v3 (`Spatiotemporal Feedback`)**: 연출 도중 `Space` / `F` / `Alt+Click` 즉시 프리즈 → `-250ms` 피크 역감기 · `±16.7ms` 프레임 스텝 → `[t0..t1]` 구간 루프 및 캔버스 크롭 스냅샷 첨부 → `[B]` 키 **Before/After 실시간 구간 비교 검수 루프** 및 승인/재요청 워크플로우.
 - **용도별 모션 클립 & 상황 레시피**: 등장·퇴장·강조·반복·장면 전환 클립 24종(`motion.clip.*`)과 레시피 20종. 클립은 여러 화면이 함께 쓰는 동작 하나이고, 레시피는 클립에 효과와 소리를 묶습니다. 값은 토큰, 구조는 정의이고 정의는 토큰을 참조하므로 테마를 바꾸면 속도와 느낌이 함께 바뀝니다. ([목록](skills/game-design-tokens/references/token-taxonomy.md))

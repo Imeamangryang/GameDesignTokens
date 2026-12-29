@@ -212,14 +212,14 @@ GameDesignTokens/
 │   ├── mcp/                       # 점진적 컨텍스트 공개 MCP 서버 (@gdt/mcp)
 │   └── handoff/                   # 핸드오프 번들 · 엔진 중립 구현 가이드 · 토큰 값 참고 파일 생성기 (엔진 어댑터 없음)
 │
-├── studio/                        # 웹(GitHub Pages) & 경량 데스크탑(Tauri v2) 공용 스튜디오
+├── studio/                        # 웹(GitHub Pages) & 데스크탑(Electron) 공용 스튜디오
 │   ├── src/
 │   │   ├── taste-finder/          # A/B 감성 탐색기 · Vibe 매크로 · 6축 조화 조합기
 │   │   ├── mockup-stage/          # 게임 화면 & FlowGraph 캔버스 · 동적 인게임 배경 · Fixture 스트레스 바
 │   │   ├── juice-lab/             # 전 장르 상황 연출 시연기 & 4단 안무 타임라인 뷰
 │   │   ├── feedback-mode/         # 즉시 정지 · 구간 스크러버 · 트랙 피커 · Before/After 리플레이 승인기
 │   │   └── agent-bridge/          # 로컬 파일 실시간 감시(Hot-Reload) & 에이전트 명령/핸드오프 패널
-│   └── src-tauri/                 # 로컬 워크스페이스 직접 열기·저장·파일 감시 데스크탑 래퍼
+│   └── electron/                  # 로컬 워크스페이스 직접 열기·저장·파일 감시 데스크탑 래퍼
 │
 └── skills/
     └── game-design-tokens/        # 프로그램 없이 코딩 에이전트에서 즉시 쓰는 Skill 패키지 (`SKILL.md` + 레퍼런스)
@@ -229,6 +229,6 @@ GameDesignTokens/
 1. **Step 1 — `@gdt/schema` & `@gdt/core` 구축**: OKLCH 색 연산, Vibe 매크로 & 조화 가드레일 합성기, Zero-Literal 10대 검증기, 시공간 피드백 데이터 엔진 완성.
 2. **Step 2 — 고밀도 범용 `registry/` 구축**: 장르 블루프린트, 대조적인 다채로운 아키타입 테마 시안들, 3레이어 신스 패치, 전 장르 상황 레시피, 게임 네이티브 토폴로지 기반 대표 화면 세트 및 스트레스 Fixtures 구축.
 3. **Step 3 — 결정론적 `@gdt/director` & `@gdt/renderer-web` 구축**: 파라메트릭 벡터 프레임·장식, 게임 토폴로지(`ArcFan`, `RadialWheel` 등), 시드 파티클·스프링·셰이더 FX, 3레이어 WebAudio 신스를 `MasterClock` 위에서 1ms 스크러빙 가능하게 완성.
-4. **Step 4 — `studio` (Web + Tauri v2 데스크탑) 완성**: 취향 탐색기 & Vibe 매크로, 동적 인게임 배경 위 화면 흐름(`FlowGraph`) 목업 스테이지, **연출 정지·구간 지정·Before/After 비교 피드백 모드**, 로컬 파일 Hot-Reload 완성.
+4. **Step 4 — `studio` (Web + Electron 데스크탑) 완성**: 취향 탐색기 & Vibe 매크로, 동적 인게임 배경 위 화면 흐름(`FlowGraph`) 목업 스테이지, **연출 정지·구간 지정·Before/After 비교 피드백 모드**, 로컬 파일 Hot-Reload 완성.
 5. **Step 5 — `@gdt/cli`, `skills/`, `@gdt/mcp`, `@gdt/handoff` 완성**: 스튜디오 없이도 에이전트가 자연어로 취향 추천 → 토큰/목업 구성 → 가드레일 자가검증 → 피드백 반영 → 구현 가이드 핸드오프까지 수행하는 에이전트 생태계 완성.
 6. **Step 6 — 구현 가이드 고도화 (엔진 어댑터 대신)**: 행동 계약·토큰 성숙도·검수 판정표를 실제 목업에 적용하며 보강한다. 엔진별 어댑터는 범위 밖이다.

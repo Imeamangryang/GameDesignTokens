@@ -63,8 +63,8 @@ describe.skipIf(!capture)('capture in an installed browser', () => {
     server.close();
     rmSync(dir, { recursive: true, force: true });
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith(`gdt-capture-${process.pid}-`))).toEqual([]);
-    // Ending the browser and removing its profile may take up to 17 s on a busy machine
-  }, 30000);
+    // Ending the browser and removing its profile took over 30 s while the whole suite ran in parallel
+  }, 90000);
 
   it('shows each act, reports what is wrong, and reaches only the named assets', async () => {
     const socket = `${origin.replace('http', 'ws')}`;

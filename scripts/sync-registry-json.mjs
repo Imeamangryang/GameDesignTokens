@@ -4,18 +4,39 @@
  * so external users, IDEs, and AI agents get autocomplete & structural validation out of the box.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_REGISTRY, DESIGN_PALETTE_TOKEN_PATHS } from '../packages/core/dist/index.js';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const regDir = join(rootDir, 'registry');
 
+/** Every file this run writes; any other JSON under registry/ no longer has a source and is removed at the end */
+const written = new Set();
+// Windows file names ignore case, so a written id whose case changed still lands on the old file name
+const pathKey = (fullPath) => (process.platform === 'win32' ? fullPath.toLowerCase() : fullPath);
+
 function writeJson(relPath, data) {
   const fullPath = join(regDir, relPath);
   mkdirSync(dirname(fullPath), { recursive: true });
   writeFileSync(fullPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  written.add(pathKey(fullPath));
+}
+
+function removeStaleJson(dir) {
+  const removed = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      removed.push(...removeStaleJson(fullPath));
+      if (readdirSync(fullPath).length === 0) rmSync(fullPath, { recursive: true });
+    } else if (entry.name.endsWith('.json') && !written.has(pathKey(fullPath))) {
+      rmSync(fullPath);
+      removed.push(relative(regDir, fullPath).replaceAll('\\', '/'));
+    }
+  }
+  return removed;
 }
 
 writeJson('core/foundations.json', DEFAULT_REGISTRY.coreTokens);
@@ -549,6 +570,11 @@ writeJson('schemas/feedback.schema.json', {
     },
   },
 });
+
+const removed = removeStaleJson(regDir);
+if (removed.length > 0) {
+  console.log(`[gdt] Removed ${removed.length} registry file(s) with no source: ${removed.join(', ')}`);
+}
 
 console.log(
   `[gdt] Synced registry JSON & 5 JSON Schemas -> ${Object.keys(DEFAULT_REGISTRY.themes).length} themes, ${Object.keys(DEFAULT_REGISTRY.axes).length} axes, ${Object.keys(DEFAULT_REGISTRY.recipes).length} recipes, ${Object.keys(DEFAULT_REGISTRY.compounds).length} compounds, ${Object.keys(DEFAULT_REGISTRY.screens).length} screens.`
