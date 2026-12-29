@@ -1,6 +1,30 @@
-﻿node_modules/
-.DS_Store
-Thumbs.db
+# Dependencies & Build Outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Tauri / Electron Native Build
+studio/src-tauri/target/
+.desktop-stage/
+release/
+
+# Environment
 .env
 .env.*
-dist/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local Temporary / Test Outputs
+.tmp/
+coverage/
+
+# Local GDT project state (each contributor generates their own)
+/gdt.project.json
+/ui-feedback.json
+/design-handoff/
+/gdt-workspace/
+/exports/
