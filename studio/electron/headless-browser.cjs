@@ -16,6 +16,11 @@ const { openRequestGate } = require('./request-gate.cjs');
 const START_TIMEOUT_MS = 20000;
 /** The browser stays open between the captures of one task, then goes away by itself */
 const IDLE_CLOSE_MS = 60000;
+/** How long the browser may take to end when asked, before it is ended by force */
+const CLOSE_GRACE_MS = 5000;
+/** The longest the force-ending command may run, and the longest close waits for the process after it */
+const KILL_TIMEOUT_MS = 10000;
+const EXIT_POLL_MS = 100;
 
 const FLAGS = [
   '--headless=new',
@@ -128,15 +133,50 @@ function launchBrowser(executable, proxyAddress) {
       input.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
     });
 
-  const killTree = () => {
-    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  /** Asks the system, as the exit event may not have been handled yet */
+  const isRunning = () => {
+    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return false;
     try {
-      if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-      else child.kill('SIGKILL');
-    } catch {
-      // It ended by itself in the meantime
+      process.kill(child.pid, 0);
+      return true;
+    } catch (err) {
+      return err.code !== 'ESRCH';
     }
   };
+  /** Ends the browser with its helper processes; false, with a warning, when the command failed and it is still running */
+  const killTree = () => {
+    if (!isRunning()) return true;
+    let failure = null;
+    try {
+      if (process.platform === 'win32') {
+        execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: KILL_TIMEOUT_MS });
+      } else if (!child.kill('SIGKILL')) {
+        failure = 'SIGKILL was not delivered';
+      }
+    } catch (err) {
+      failure = err.message;
+    }
+    if (failure === null || !isRunning()) return true;
+    console.warn(`[gdt] 캡처용 브라우저를 강제로 끝내지 못했습니다 (pid ${child.pid}): ${failure}`);
+    return false;
+  };
+  /**
+   * true when the process ended within `ms`. The system is asked too: on a busy Windows machine the exit event came
+   * more than 10 s after the process had ended
+   */
+  const waitForExit = (ms) =>
+    new Promise((done) => {
+      const finish = (ended) => {
+        clearTimeout(timer);
+        clearInterval(poll);
+        done(ended);
+      };
+      const timer = setTimeout(() => finish(!isRunning()), ms);
+      const poll = setInterval(() => {
+        if (!isRunning()) finish(true);
+      }, EXIT_POLL_MS);
+      exited.then(() => finish(true));
+    });
   // The browser's helper processes hold the profile for a moment after it ends, so removing it takes a few tries
   const onHostExit = () => {
     killTree();
@@ -156,9 +196,14 @@ function launchBrowser(executable, proxyAddress) {
     closing ??= (async () => {
       child.ref();
       send('Browser.close').catch(() => {});
-      const timer = setTimeout(killTree, 5000);
-      await exited;
-      clearTimeout(timer);
+      let ended = await waitForExit(CLOSE_GRACE_MS);
+      if (!ended && killTree()) ended = await waitForExit(KILL_TIMEOUT_MS);
+      if (!ended) {
+        // The host's exit tries again to end it and remove its profile
+        child.unref();
+        console.warn(`[gdt] 캡처용 브라우저가 끝나지 않아 기다리지 않고 넘어갑니다 (pid ${child.pid}). 임시 폴더는 앱을 끝낼 때 다시 지웁니다.`);
+        return;
+      }
       process.removeListener('exit', onHostExit);
       await rm(profile, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }).catch((err) =>
         console.warn(`[gdt] 캡처용 임시 폴더를 지우지 못했습니다: ${profile} (${err.message})`)

@@ -16,7 +16,10 @@ import {describeExit,runNode} from './verify-process.mjs';
 const repo=fileURLToPath(new URL('../../',import.meta.url));
 const temp=mkdtempSync(join(tmpdir(),'GDT portable '));
 process.on('exit',()=>{
-  if(dirname(resolve(temp))===resolve(tmpdir())) rmSync(temp,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+  if(dirname(resolve(temp))!==resolve(tmpdir())) return;
+  // A cleanup that fails is only noted: it does not change what the checks found
+  try {rmSync(temp,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+  catch(error) {console.error('[정리] 임시 폴더를 지우지 못했습니다: '+temp+' ('+error.code+')');}
 });
 const cli=join(repo,'exports/game-design-tokens/scripts/gdt.mjs');
 const mcp=join(repo,'exports/game-design-tokens/scripts/portable.mjs');

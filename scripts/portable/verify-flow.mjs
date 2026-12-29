@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {crc32,deflateSync} from 'node:zlib';
 import {CORRECTED,DRAFT_COUNT,NEW_TOKEN,RAW_COLOR,answerFor,answerKind,readWorks} from './verify-fake-ai.mjs';
 import {verifyMcpFlow} from './verify-mcp-flow.mjs';
-import {describeExit,runNode,within} from './verify-process.mjs';
+import {describeExit,isRunning,runNode,within} from './verify-process.mjs';
 
 const {findInstalledBrowser}=createRequire(import.meta.url)('../../studio/electron/headless-browser.cjs');
 const COMMAND_TIMEOUT_MS=180000;
@@ -178,8 +178,16 @@ export async function verifyFlow({cli,mcp,root,profile}) {
         try {execFileSync('taskkill',['/PID',String(browser.pid),'/T','/F'],{stdio:'ignore',timeout:CLOSE_TIMEOUT_MS});}
         catch {/* it has ended by itself; if not, the wait below says so */}
       } else browser.kill('SIGKILL');
-      await within(closed,CLOSE_TIMEOUT_MS,'브라우저 닫기').catch(error=>{browser.unref();note(error);});
+      // The system is asked too: on a busy Windows machine the close event came long after the process had ended
+      let poll;
+      const gone=new Promise(done=>{poll=setInterval(()=>{if(!isRunning(browser.pid)) done();},100);});
+      await within(Promise.race([closed,gone]),CLOSE_TIMEOUT_MS,'브라우저 닫기')
+        .catch(error=>{browser.unref();note(error);})
+        .finally(()=>clearInterval(poll));
     }
-    await gdt('studio','--stop').catch(note);
+    await gdt('studio','--stop').then(out=>{
+      const {stopped,message}=JSON.parse(out);
+      if(stopped===false) note(Error(message));
+    }).catch(note);
   }
 }

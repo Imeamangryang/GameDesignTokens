@@ -9,6 +9,12 @@ const NATIVE_ABORT=0xC0000409;
 export const describeExit=(status,signal)=>signal?'신호 '+signal
   :status===NATIVE_ABORT?'종료 코드 0xC0000409: Node 자체가 멈춤, Node '+process.version:'종료 코드 '+status;
 
+/** Asks the system, which knows before the process's own exit and close events arrive */
+export function isRunning(pid) {
+  try {process.kill(pid,0); return true;}
+  catch(error) {return error.code!=='ESRCH';}
+}
+
 /** @returns what `promise` gives, or an error after `ms` */
 export function within(promise,ms,name) {
   let timer;

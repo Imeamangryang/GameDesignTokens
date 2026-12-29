@@ -24,8 +24,14 @@ const POLL_MS=25000;
 const START_TIMEOUT_MS=20000;
 /** An open page reconnects by itself a few seconds after its server is back */
 const RECONNECT_MS=6000;
+/** A stopping server closes its capture browser before it ends, which takes at most about 40 s */
+const STOP_TIMEOUT_MS=45000;
 
 const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+const isRunning=pid=>{
+  try {process.kill(pid,0); return true;}
+  catch(err) {return err.code!=='ESRCH';}
+};
 const lines=(...parts)=>parts.join('\n');
 const slashes=path=>path.replaceAll('\\','/');
 
@@ -281,8 +287,12 @@ async function studio(root,given) {
   const server=await findServer(root);
   if(!server) return {stopped:false,message:'켜져 있는 스튜디오가 없습니다.'};
   await callServer(server.port,'POST','/api/agent/stop',{body:{}});
-  for(let i=0;i<50 && await findServer(root);i++) await sleep(100);
-  return {stopped:true,message:'스튜디오를 껐습니다.'};
+  // The server stops answering first; until its process ends it holds its log in the folder, which then cannot be deleted
+  if(!server.pid) return {stopped:true,message:'스튜디오에 끄라고 알렸습니다. 서버가 프로세스 번호를 알려 주지 않아 끝났는지는 확인하지 못했습니다.'};
+  for(const until=Date.now()+STOP_TIMEOUT_MS;Date.now()<until;await sleep(100)) {
+    if(!isRunning(server.pid)) return {stopped:true,message:'스튜디오를 껐습니다.'};
+  }
+  return {stopped:false,message:'스튜디오 서버가 '+STOP_TIMEOUT_MS/1000+'초 안에 끝나지 않았습니다 (pid '+server.pid+'). 기록: '+logFile(root)};
 }
 
 /** Gives up after `ms`, though the page may still carry the request out */

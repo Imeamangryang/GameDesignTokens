@@ -63,8 +63,9 @@ describe.skipIf(!capture)('capture in an installed browser', () => {
     server.close();
     rmSync(dir, { recursive: true, force: true });
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith(`gdt-capture-${process.pid}-`))).toEqual([]);
-    // Ending the browser and removing its profile took over 30 s while the whole suite ran in parallel
-  }, 90000);
+    // close() is bounded: 5 s to end when asked, up to 10 s for the force-ending command and 10 s more for the
+    // process, then about 12 s of tries to remove the profile
+  }, 60000);
 
   it('shows each act, reports what is wrong, and reaches only the named assets', async () => {
     const socket = `${origin.replace('http', 'ws')}`;
