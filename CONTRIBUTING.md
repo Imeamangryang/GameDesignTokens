@@ -22,12 +22,15 @@ Electron 바이너리가 필요 없으면(스튜디오를 브라우저로만 쓸
 4. PR을 올리기 전에 아래 확인을 모두 통과시킵니다.
 
 ```bash
-npm run build              # 타입 검사 + 패키지 빌드
-npm test                   # 단위/통합 테스트
-npm run validate:registry  # 내장 레지스트리 가드레일 (오류는 CI 실패, 경고도 0으로 유지)
+npm run build                     # 패키지 타입 검사 + 빌드 (아래 명령보다 먼저 실행)
+npm run typecheck:studio          # 스튜디오 타입 검사
+npm test                          # 단위/통합 테스트
+npm run validate:registry         # 내장 레지스트리 가드레일 (오류는 CI 실패, 경고도 0으로 유지)
+npm run sync:registry             # registry/ 재생성 (바뀐 파일이 있으면 함께 커밋)
+npm --workspace studio run build  # 스튜디오 빌드
 ```
 
-CI가 PR마다 같은 확인과 스튜디오 빌드를 자동으로 실행합니다. CI가 통과하고 리뷰 승인 1개를 받아야 머지할 수 있습니다.
+CI가 PR마다 같은 명령을 자동으로 실행합니다. `npm run sync:registry` 뒤에 `registry/`가 커밋된 내용과 다르면 CI가 실패합니다. 타입 검사만 하려면 `npm run typecheck`로 패키지와 스튜디오를 한 번에 확인할 수 있습니다. CI가 통과하고 리뷰 승인 1개를 받아야 머지할 수 있습니다.
 
 ## 3. 꼭 지켜야 할 규칙
 
@@ -39,7 +42,7 @@ CI가 PR마다 같은 확인과 스튜디오 빌드를 자동으로 실행합니
 
 ## 4. AI 에이전트로 작업할 때
 
-[`Agents.md`](Agents.md)에 에이전트 작업 원칙이 있습니다. 에이전트가 계획을 먼저 제시하고 승인 후에 변경하도록 되어 있으니, 같은 흐름을 따라 주세요. 에이전트용 스킬 문서는 [`skills/game-design-tokens/SKILL.md`](skills/game-design-tokens/SKILL.md)입니다.
+[`AGENTS.md`](AGENTS.md)에 에이전트 작업 원칙이 있습니다. 에이전트가 계획을 먼저 제시하고 승인 후에 변경하도록 되어 있으니, 같은 흐름을 따라 주세요. 에이전트용 스킬 문서는 [`skills/game-design-tokens/SKILL.md`](skills/game-design-tokens/SKILL.md)입니다.
 
 ## 5. 이슈와 질문
 
