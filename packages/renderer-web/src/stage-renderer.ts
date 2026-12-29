@@ -1373,7 +1373,8 @@ export function buildDesignSystemCssVars(ds: ResolvedDesignSystem): string {
 
 export function sanitizeCustomScreenHtml(html: string): string {
   return String(html || '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    // Comments stay whole, so a tag named in one does not take the markup up to the next closing tag with it
+    .replace(/<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style)\b[^>]*>[\s\S]*?<\/\1\b[^>]*(?:>|$)/gi, (m) => (m.startsWith('<!--') ? m : ''))
     .replace(/<\/?(?:script|iframe|object|embed|link|meta|base|style)\b[^>]*>/gi, '')
     .replace(/(?:href|src|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '')
     .trim();
@@ -1382,8 +1383,11 @@ export function sanitizeCustomScreenHtml(html: string): string {
 export function sanitizeCustomScreenCss(css: string): string {
   return String(css || '')
     .replace(/<\/style/gi, '')
-    // Font URLs hold semicolons of their own
-    .replace(/@import\b(?:url\([^)]*\)|"[^"]*"|'[^']*'|[^;"'])+;?/gi, '')
+    // Comments and strings stay, and font URLs hold semicolons of their own
+    .replace(
+      /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|@import\b(?:url\([^)]*(?:\)|$)|"[^"]*"|'[^']*'|[^;"'])+;?/gi,
+      (m) => (m.startsWith('@') ? '' : m)
+    )
     .replace(/expression\s*\(/gi, 'blocked(')
     .replace(/javascript\s*:/gi, '')
     .replace(/url\s*\(\s*(['"]?)\s*https?:\/\/[^)]+\)/gi, 'none')
@@ -1418,7 +1422,6 @@ export function safeFontLinks(sources: readonly unknown[]): string {
     }
   }
   return [...urls]
-    .slice(0, 6)
     .map((u) => `<link rel="stylesheet" href="${esc(u)}" />`)
     .join('\n');
 }

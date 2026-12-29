@@ -123,11 +123,12 @@ export async function verifyMcpFlow({mcp,root}) {
         kinds.push(kind);
         sawRequest||=brief.includes('MCP로 만드는 시안');
         if (kind==='contract') await verifyFolderLimits(tool,root,dir);
-        const answer=answerFor(kind,{title:'대화 시안',html:'대화만으로'});
-        await tool('write_work_file',{path:'answer.txt',content:answer.slice(0,10),...work});
-        await tool('write_work_file',{path:'answer.txt',content:answer.slice(10),append:true,...work});
-        assert.equal((await tool('read_work_file',{path:'answer.txt',offset:8,length:5,...work})).text,answer.slice(8,13));
-        assert.ok((await tool('list_work_files',work)).text.includes('answer.txt'));
+        for (const [path,text] of Object.entries(answerFor(kind,{title:'대화 시안',html:'대화만으로'}))) {
+          await tool('write_work_file',{path,content:text.slice(0,10),...work});
+          await tool('write_work_file',{path,content:text.slice(10),append:true,...work});
+          assert.equal((await tool('read_work_file',{path,offset:8,length:5,...work})).text,text.slice(8,13));
+          assert.ok((await tool('list_work_files',work)).text.includes(path));
+        }
       }
       rounds.push(kinds);
       reply=await flow('done',...works.map(work=>work.id));

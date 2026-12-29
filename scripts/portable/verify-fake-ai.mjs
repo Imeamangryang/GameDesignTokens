@@ -23,20 +23,23 @@ export function readWorks(printed) {
   });
 }
 
-/** Which of the three answers of the draft step a brief asks for; null when the work is done in files */
+/** Which piece of the draft step a brief is; null when it belongs to another step */
 export function answerKind(brief) {
-  if(!brief.includes('answer.txt')) return null;
-  if(brief.includes('<<<META>>>')) return 'draft';
-  return brief.includes('<<<CSS>>>')?'correction':'contract';
+  if(brief.includes('answer.txt')) return 'contract';
+  if(!brief.includes('target/specimen.css')) return null;
+  return brief.includes('CURRENT CSS:')?'correction':'draft';
 }
 
-/** Text only the corrected CSS has. Corrections of less than 120 characters are ignored */
+/** Text only the corrected CSS has */
 export const CORRECTED='--flow-corrected:1';
 const answers={
-  contract:({uiRegions})=>JSON.stringify({sourceSummary:'요약',designThesis:'설명',...(uiRegions?{uiRegions}:{})}),
-  draft:({title,html})=>['<<<META>>>',JSON.stringify({title,pillars:{}}),'<<<HTML>>>','<div class="panel">'+html+'</div>',
-    '<<<CSS>>>','.panel{color:#fff}','<<<END>>>'].join('\n'),
-  correction:()=>['<<<CSS>>>','.panel{'+CORRECTED+';color:#fff;background:#123456;padding:24px;margin:16px;border:2px solid #ffffff;'+
-    'border-radius:8px;font-size:20px;line-height:1.5;letter-spacing:0}','<<<END>>>'].join('\n')
+  contract:({uiRegions})=>({'answer.txt':JSON.stringify({sourceSummary:'요약',designThesis:'설명',...(uiRegions?{uiRegions}:{})})}),
+  draft:({title,html})=>({
+    'target/meta.json':JSON.stringify({title,pillars:{}}),
+    'target/specimen.html':'<div class="panel">'+html+'</div>',
+    'target/specimen.css':'.panel{color:#fff}'
+  }),
+  correction:()=>({'target/specimen.css':'.panel{'+CORRECTED+';color:#fff}'})
 };
+/** @returns {Record<string,string>} the files to write, by their path in the work folder */
 export const answerFor=(kind,{title='시험 시안',html='시안',uiRegions}={})=>answers[kind]({title,html,uiRegions});

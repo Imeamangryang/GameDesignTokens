@@ -11,7 +11,8 @@ const { extname, isAbsolute, join, relative, resolve } = require('node:path');
 const PARTS_PAGE_WIDTH = 1200;
 
 function readText(path) {
-  return existsSync(path) ? readFileSync(path, 'utf8') : '';
+  // PowerShell writes a byte order mark, which JSON.parse refuses
+  return existsSync(path) ? readFileSync(path, 'utf8').replace(/^\uFEFF/, '') : '';
 }
 
 function writeText(path, text) {
@@ -32,7 +33,6 @@ async function writeSpecimen(dir, style, captureSpecimen) {
     `# ${style.title || 'Confirmed style'}`,
     style.rationale,
     style.fontImports?.length ? `Fonts:\n${style.fontImports.join('\n')}` : '',
-    style.styleContract ? `Style analysis:\n${JSON.stringify(style.styleContract, null, 2)}` : '',
   ];
   writeText(join(dir, 'notes.md'), notes.filter(Boolean).join('\n\n'));
   if (!captureSpecimen) return;

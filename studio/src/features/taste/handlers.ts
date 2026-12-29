@@ -154,7 +154,8 @@ async function generateRound(context: StudioContext, feedbackNote?: string): Pro
       playSfx('ui.press');
       render();
       const secs = res.durationMs ? ` (${(res.durationMs / 1000).toFixed(1)}초)` : '';
-      showToast(`${cliLabel}가 Round ${nextRound} 시안 ${res.drafts.length}종을 생성했습니다${secs}.`);
+      const warning = res.warnings?.length ? ` 확인 필요: ${res.warnings.join(' / ')}` : '';
+      showToast(`${cliLabel}가 Round ${nextRound} 시안 ${res.drafts.length}종을 생성했습니다${secs}.${warning}`);
     } else if (!res.canceled) {
       session.aiStatus = {
         mode: 'mcp-agent',

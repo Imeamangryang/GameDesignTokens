@@ -71,7 +71,7 @@ function writeScreen({dir,brief},text) {
 
 function doWork(work,screenText) {
   const kind=answerKind(work.brief);
-  if (kind) return put(work.dir,{'answer.txt':answerFor(kind,{uiRegions:[UI_REGION]})});
+  if (kind) return put(work.dir,answerFor(kind,{uiRegions:[UI_REGION]}));
   if (work.brief.includes('- screen.html — ')) return writeScreen(work,screenText);
   return writeDesign(work.dir);
 }
@@ -136,7 +136,7 @@ export async function verifyFlow({cli,mcp,root,profile}) {
       [['contract'],Array(DRAFT_COUNT).fill('draft'),Array(DRAFT_COUNT).fill('correction')]);
     assert.equal(more.length,0);
     assert.equal(contract[0].images.length,1);
-    for (const work of made) assert.deepEqual(work.images.map(path=>path.split(/[\\/]/).at(-1)),['ui-crop-1.png']);
+    for (const work of made) assert.deepEqual(work.images.map(path=>path.split(/[\\/]/).at(-1)),['reference-1.png']);
     const session=json('gdt-workspace/draft-session.json');
     assert.equal(session.prompt,request);
     assert.deepEqual(session.drafts.map(d=>d.title),['A','B','C','D'].map(letter=>letter+'. 시험 시안'));

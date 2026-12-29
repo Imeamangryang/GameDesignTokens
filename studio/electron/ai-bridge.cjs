@@ -19,8 +19,10 @@ const { homedir, tmpdir } = require('node:os');
 const { basename, dirname, extname, join, resolve } = require('node:path');
 const { CHAT_CLI, WAITING_LABEL, chatWorkRoot, runWithChatAgent } = require('./chat-agent.cjs');
 const { buildAgyArgs, buildAgyInput, createAgyReader } = require('./antigravity-cli.cjs');
-const { MAX_SOURCE_CHARS, runScreenWorkspaceTask } = require('./screen-workspace.cjs');
+const { runScreenWorkspaceTask } = require('./screen-workspace.cjs');
 const { runDesignWorkspaceTask } = require('./design-workspace.cjs');
+const { formatContractForPrompt } = require('./draft-prompts.cjs');
+const { runDraftWorkspaceTask } = require('./draft-workspace.cjs');
 const { MISSING_CHECKER_WARNING } = require('./token-values.cjs');
 const { mockups, readScreens } = require('./workspace-files.cjs');
 
@@ -274,14 +276,6 @@ function formatElapsedKo(ms) {
   return min > 0 ? `${min}분 ${sec}초` : `${sec}초`;
 }
 
-function detectStreamSectionLabel(text) {
-  if (!text) return null;
-  if (text.includes('<<<CSS>>>')) return 'CSS 스타일 작성 중';
-  if (text.includes('<<<HTML>>>')) return 'HTML 구조 작성 중';
-  if (text.includes('<<<META>>>')) return '화면 메타 작성 중';
-  return null;
-}
-
 function spawnCliCommand(
   cliId,
   commandPath,
@@ -528,9 +522,8 @@ function spawnCliCommand(
               emitProgress('AI 추론 중');
             } else if (se.delta.type === 'text_delta' && typeof se.delta.text === 'string') {
               claudeStreamedText += se.delta.text;
-              const secLabel = detectStreamSectionLabel(claudeStreamedText) || '응답 작성 중';
               const kb = Math.max(1, Math.round(Buffer.byteLength(claudeStreamedText, 'utf8') / 1024));
-              emitProgress(`${secLabel} (${kb}KB)`);
+              emitProgress(`응답 작성 중 (${kb}KB)`);
             }
           }
         } else if (ev.type === 'assistant' && Array.isArray(ev.message?.content)) {
@@ -540,9 +533,8 @@ function spawnCliCommand(
             .join('');
           if (joined) {
             claudeAssistantText = joined;
-            const secLabel = detectStreamSectionLabel(joined) || '응답 수신 중';
             const kb = Math.max(1, Math.round(Buffer.byteLength(joined, 'utf8') / 1024));
-            emitProgress(`${secLabel} (${kb}KB)`);
+            emitProgress(`응답 수신 중 (${kb}KB)`);
           }
         } else if (ev.type === 'result') {
           if (typeof ev.result === 'string' && ev.result.trim()) {
@@ -580,12 +572,11 @@ function spawnCliCommand(
             emitProgress('기존 작업물 살펴보는 중', true);
           } else if (item?.type === 'agent_message' && typeof item.text === 'string') {
             codexLastMessage = item.text;
-            const secLabel = detectStreamSectionLabel(item.text);
             if (ev.type === 'item.completed') {
               emitProgress('응답 수신 완료', true);
             } else {
               const kb = Math.max(1, Math.round(Buffer.byteLength(item.text, 'utf8') / 1024));
-              emitProgress(`${secLabel || '응답 작성 중'} (${kb}KB)`);
+              emitProgress(`응답 작성 중 (${kb}KB)`);
             }
           }
         } else if (ev.type === 'error' || ev.type === 'turn.failed') {
@@ -605,7 +596,7 @@ function spawnCliCommand(
       else if (happened === 'end') emitProgress('응답 수신 완료', true);
       else if (happened === 'text') {
         const kb = Math.max(1, Math.round(Buffer.byteLength(agy.run.text, 'utf8') / 1024));
-        emitProgress(`${detectStreamSectionLabel(agy.run.text) || '응답 작성 중'} (${kb}KB)`);
+        emitProgress(`응답 작성 중 (${kb}KB)`);
       }
     };
     const handleJsonLine = { claude: handleClaudeJsonLine, codex: handleCodexJsonLine, gemini: handleAgyJsonLine }[cliId];
@@ -684,77 +675,6 @@ function spawnCliCommand(
   });
 }
 
-const DRAFT_SLOTS = [
-  {
-    letter: 'A',
-    idSuffix: 'a',
-    role: 'canonical',
-    criticMode: 'canonical',
-    angle:
-      '정통 기준안 — UI 스타일 계약서와 레퍼런스 크롬의 색감·테두리 적층·광택·실루엣·타이포 문법을 가장 충실하게 1:1 구현한 대표 시안',
-    keepRule:
-      'uiPalette, frameStack, materialAndLight, componentRecipes를 레퍼런스 원형에 가장 가깝게 정통 1:1로 구현합니다.',
-    divergeRules: [
-      '색상·명도: 계약서의 기본 uiPalette 명도 극성(라이트/다크)과 주강조·보조강조 비율을 원형 그대로 유지합니다.',
-      '형태·장식: 계약서에 정의된 코너 곡률/챔퍼, 외곽 키라인, 코너 장식, 하단 베벨 립을 정석 비율로 구현합니다.',
-      '재질·깊이: 레퍼런스 특유의 광택/질감/그림자 깊이를 과장하거나 생략하지 않고 정직하게 재현합니다.',
-    ],
-    layoutBlueprint:
-      '클래식 균형 윈도우 구도 — 상단 타이틀바 + 가로 탭 스트립 + 좌측(게이지 2종 + 컴팩트 정보 카드) / 우측(2x2 슬롯 그리드 + 토글 + 하단 액션 버튼 행) 2컬럼 대칭 배치.',
-  },
-  {
-    letter: 'B',
-    idSuffix: 'b',
-    role: 'refined',
-    criticMode: 'preserve-variation',
-    angle:
-      '경량 · 고밀도 모던 정제안 — 핵심 키라인·색상 DNA는 유지하되 과한 장식과 베벨 부피를 덜어내고 고대비·컴팩트 정보 밀도로 현대화한 시안',
-    keepRule:
-      '핵심 키라인 언어, 서체 정체성, 주강조 색상 계열 및 forbiddenAntiPatterns 금지 원칙은 유지합니다.',
-    divergeRules: [
-      '색상·명도: A안 대비 표면 채도를 한 톤 정제(더 깔끔한 중립 톤)하고 경계선·텍스트·활성 포인트의 명도 대비를 뚜렷하게 높입니다.',
-      '형태·장식: A안보다 코너 반경/테두리 두께/하단 립을 슬림하게 줄이고(장식 최소 또는 정밀 미세 마커만 유지), 샤프하고 현대적인 실루엣으로 정제합니다.',
-      '재질·깊이: 무거운 광택·두꺼운 그림자를 절반 이하로 절제하고 플랫~로우베벨의 산뜻한 레이어 분리와 고시인성 상태 구분에 집중합니다.',
-    ],
-    layoutBlueprint:
-      '컴팩트 모던 HUD/인스펙터 구도 — 상단 슬림 통합 헤더(좌측 타이틀 + 우측 인라인 세그먼트 탭·카운터 배지) + 중간 가로 4슬롯 스트립과 조밀한 2단 게이지/정보 바 + 하단 슬림 액션 푸터.',
-  },
-  {
-    letter: 'C',
-    idSuffix: 'c',
-    role: 'crafted',
-    criticMode: 'preserve-variation',
-    angle:
-      '장식 · 재질 · 입체감 극대화안 — 핵심 조형 문법 위에서 다중 림·베벨 깊이·표면 질감·광택·코너 장식과 손맛을 최고 수준으로 끌어올린 시안',
-    keepRule:
-      '핵심 스타일 패밀리와 서체 성격, forbiddenAntiPatterns 금지 원칙을 지키면서 조형 밀도와 재질 공예를 극대화합니다.',
-    divergeRules: [
-      '색상·명도: A안과 같은 계열이지만 명암 스펙트럼을 더 풍부하게(더 깊은 인셋 웰 음영 + 더 밝은 림 하이라이트 + 보조 메탈/글로우 포인트) 확장합니다.',
-      '형태·장식: A안보다 뚜렷한 이중/삼중 보더 적층, 굵은 하단 베벨 립(또는 깊은 하드 섀도우), 눈에 띄는 인라인 SVG 코너 장식과 장식 구분선을 적극 구현합니다.',
-      '재질·깊이: 표면 패턴/텍스처, 선명한 그라데이션 광택 브레이크, 깊게 파인 슬롯 소켓과 촉각적인 버튼 입체감을 한눈에 확연히 다르게 끌어올립니다.',
-    ],
-    layoutBlueprint:
-      '여유로운 쇼케이스 · 공예 프레임 구도 — 존재감 큰 장식형 상단 크레스트 헤더 + 돌출/베벨 탭 + 넉넉한 여백 속에 좌측 히어로 정보 카드·굵은 게이지, 우측 깊게 파인 4슬롯 소켓 박스 + 묵직한 주 액션 CTA 강조.',
-  },
-  {
-    letter: 'D',
-    idSuffix: 'd',
-    role: 'contrast',
-    criticMode: 'preserve-variation',
-    angle:
-      '명도/배색 반전 · 대담한 실루엣 변주안 — 핵심 프레임 문법과 타이포 정체성은 계승하되 표면 명도 극성(라이트↔다크) 또는 주/보조 강조 배색을 과감히 반전하고 비대칭 구도로 변주한 시안',
-    keepRule:
-      '이 게임만의 프레임 적층 문법(키라인/실루엣 캐릭터), 서체 보이스, forbiddenAntiPatterns 금지 원칙을 유지해 같은 패밀리임을 증명합니다.',
-    divergeRules: [
-      '색상·명도: A안이 밝은(라이트) 톤이면 깊은 다크/옵시디언 표면으로, A안이 어두운(다크) 톤이면 산뜻한 라이트/아이보리 표면으로 명도 극성을 과감히 반전하고 주강조·보조강조 역할을 대담하게 재배치합니다.',
-      '형태·장식: 외곽 키라인 대비를 강하게 세우고, 챔퍼/노치/각도 또는 굵은 아웃라인 포인트를 강조해 A/B/C와 실루엣부터 즉시 구분되게 만듭니다.',
-      '재질·깊이: 반전된 표면 위에서 선명하게 빛나는 고대비 액센트·선택 글로우·명확한 인셋 대비로 시선을 끄는 개성 있는 톤을 만듭니다.',
-    ],
-    layoutBlueprint:
-      '비대칭 스플릿 · 사이드 탭 레일 구도 — 좌측 세로 탭/상태 레일(탭 01~03 + 배지 + 카운터) + 우측 메인 패널(상단 헤더 + 대형 주 게이지 포컬 카드 + 가로 슬롯 4개 + 우하단 강조 액션 버튼).',
-  },
-];
-
 function buildCliImageInstruction(cliId, imageCount) {
   // The AI of the conversation works with its own tools: it opens the images and saves its answer as a file
   if (cliId === CHAT_CLI.id) {
@@ -772,51 +692,6 @@ function buildCliImageInstruction(cliId, imageCount) {
     return 'VISION RULE: The attached images (@img-1, @img-2, ...) match the exact order listed under IMAGES above. Directly inspect the actual UI chrome pixels in every image before answering.';
   }
   return 'VISION RULE: The attached images match the exact order listed under IMAGES above. Directly inspect the actual UI chrome pixels in every image before answering.';
-}
-
-function formatContractForPrompt(styleContract) {
-  if (!styleContract || typeof styleContract !== 'object') return '(none)';
-  const { uiRegions: _omitRegions, variationBriefs: _omitVariations, ...clean } = styleContract;
-  return JSON.stringify(clean, null, 2);
-}
-
-function buildSlotVariationBlock(slot, styleContract) {
-  const customBrief = styleContract?.variationBriefs?.[slot.letter];
-  const briefLines = [];
-  if (customBrief && typeof customBrief === 'object') {
-    if (customBrief.label) briefLines.push(`- Variation Title: ${customBrief.label}`);
-    if (customBrief.keepInvariants) briefLines.push(`- Keep Invariants: ${customBrief.keepInvariants}`);
-    if (customBrief.paletteShift) briefLines.push(`- Palette / Polarity Shift: ${customBrief.paletteShift}`);
-    if (customBrief.geometryAndOrnament) briefLines.push(`- Geometry & Ornament Delta: ${customBrief.geometryAndOrnament}`);
-    if (customBrief.surfaceAndDepth) briefLines.push(`- Surface & Depth Delta: ${customBrief.surfaceAndDepth}`);
-    if (customBrief.layoutAndDensity) briefLines.push(`- Layout & Density Delta: ${customBrief.layoutAndDensity}`);
-    if (customBrief.mustDifferFrom) briefLines.push(`- Mandatory Visual Separation: ${customBrief.mustDifferFrom}`);
-  }
-
-  const otherSlotsSummary = DRAFT_SLOTS.filter((s) => s.letter !== slot.letter)
-    .map((s) => {
-      const otherBrief = styleContract?.variationBriefs?.[s.letter];
-      const tag = otherBrief?.label || s.angle.split('—')[0].trim();
-      const delta = [otherBrief?.paletteShift, otherBrief?.geometryAndOrnament, otherBrief?.layoutAndDensity]
-        .filter(Boolean)
-        .join(' | ');
-      return `- Option ${s.letter} (${tag}): ${delta || s.angle}`;
-    })
-    .join('\n');
-
-  return [
-    `OPTION ${slot.letter} ROLE: ${slot.angle}`,
-    `KEEP INVARIANTS (SHARED STYLE FAMILY): ${slot.keepRule}`,
-    `MANDATORY STRUCTURAL DIVERGENCE FOR OPTION ${slot.letter}:`,
-    ...slot.divergeRules.map((r) => `- ${r}`),
-    `- 640x400 Board Composition: ${slot.layoutBlueprint}`,
-    ...(briefLines.length > 0
-      ? ['', `STYLE-SPECIFIC VARIATION BRIEF FOR OPTION ${slot.letter} (EXPLICIT DELTAS FROM STEP 1):`, ...briefLines]
-      : []),
-    '',
-    `CONTRAST MATRIX — OTHER 3 OPTIONS (OPTION ${slot.letter} MUST LOOK CLEARLY DISTINCT FROM ALL THREE AT THUMBNAIL SIZE):`,
-    otherSlotsSummary,
-  ].join('\n');
 }
 
 function buildStyleContractPrompt(payload, workspaceDir, cliId, resolvedImageRefs = []) {
@@ -967,199 +842,6 @@ Return ONLY a single valid JSON object (no surrounding prose) matching:
 }`;
 }
 
-function buildSingleDraftPrompt(payload, workspaceDir, slot, opts = {}) {
-  const { prompt, feedback = '', pinnedDrafts = [], round = 1 } = payload || {};
-  const { cliId = 'claude', styleContract = null, visualRefs = [] } = opts;
-  const isCanonical = slot.criticMode === 'canonical';
-
-  const imageLines = visualRefs.map(
-    (img, i) => `- Image ${i + 1}: "${img.label || img.name || `UI Reference ${i + 1}`}" | filePath="${img.path}"`
-  );
-
-  const pinnedSummary = pinnedDrafts.length
-    ? pinnedDrafts
-        .map((d) => {
-          const htmlSnippet = d.previewHtml ? String(d.previewHtml).slice(0, 4000) : '';
-          const cssSnippet = d.previewCss ? String(d.previewCss).slice(0, 4000) : '';
-          return [
-            `- PINNED "${d.title}" (${d.branchTag}): ${d.rationale || ''}`,
-            htmlSnippet ? `  HTML:\n${htmlSnippet}` : '',
-            cssSnippet ? `  CSS:\n${cssSnippet}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n');
-        })
-        .join('\n\n')
-    : '(none)';
-
-  const contractHeading = isCanonical
-    ? 'CANONICAL UI STYLE CONTRACT (OPTION A — 1:1 FAITHFUL ANCHOR; OBEY EVERY RECIPE):'
-    : `SHARED UI STYLE DNA (CORE GAME UI FAMILY GRAMMAR — PRESERVE CRAFT QUALITY & ANTI-PATTERNS, THEN APPLY OPTION ${slot.letter}'S MANDATORY VARIATION DELTAS BELOW):`;
-
-  return `You are a Principal Game UI Art Director & CSS Craft Specialist building Option ${slot.letter} — ONE shipped-game-quality 640x400px **Pure Game UI Component Specimen Board**.
-
-USER BRIEF:
-${prompt || '(Derive strictly from the UI Style Contract & attached UI chrome crops)'}
-
-IMAGES (Cropped UI chrome references — inspect border layers, bevels, gloss, shadows, typography directly):
-${imageLines.length ? imageLines.join('\n') : '(none)'}
-
-${buildCliImageInstruction(cliId, visualRefs.length)}
-
-${contractHeading}
-${formatContractForPrompt(styleContract)}
-
-ROUND: ${round}
-${buildSlotVariationBlock(slot, styleContract)}
-
-PINNED DRAFTS TO BUILD UPON:
-${pinnedSummary}
-
-USER FOLLOW-UP FEEDBACK:
-${feedback || '(Initial round)'}
-
-CRAFT & FIDELITY STANDARDS (CRITICAL):
-1. **STYLE FAMILY FIDELITY + UNMISTAKABLE OPTION ${slot.letter} SEPARATION**:
-   - ${
-     isCanonical
-       ? 'Option A is the canonical anchor: faithfully implement every border layer, palette color, gloss stop, bevel lip, corner geometry, ornament, and typography rule from the Style Contract.'
-       : `Option ${slot.letter} MUST feel unmistakably like the same game's UI family (obeying its core craft grammar and ALL \`forbiddenAntiPatterns\`), YET look immediately distinguishable from Option A and the other 2 options at thumbnail size! Whenever OPTION ${slot.letter}'s Variation Contract specifies a shifted/inverted palette, lighter or heavier ornament/bevel depth, or a different 640x400 board layout, **OPTION ${slot.letter}'s VARIATION CONTRACT TAKES PRECEDENCE** over literal copying of the base palette/values.`
-   }
-   - Implement real multi-layer border craft (outer keyline + rim + inner highlight + recessed well via nested borders, \`box-shadow\` stacks, \`::before\`/\`::after\`, and inline SVG ornaments matched to Option ${slot.letter}'s ornament level).
-   - Implement real surface materiality & typography craft (matching Google Fonts in \`fontImports\`, heading weight, tracking, tabular numbers, text-stroke/text-shadow outlines when called for).
-   - **ZERO ANTI-PATTERN VIOLATIONS**: Strictly obey every entry in \`forbiddenAntiPatterns\`. Never fall back to flat 1px gray SaaS borders or generic unstyled web cards.
-2. **STYLE ONLY, ZERO IP CONTENT COPYING (CONTENT LOCK) + DISTINCT BOARD COMPOSITION**:
-   - NEVER invent a game scene (no fake character story, shop, workshop, or lore) and NEVER copy IP-specific names, lore, currencies, icons, motifs, or screenshot text from any referenced game or image.
-   - Compose the **640x400px UI Component Specimen Board** strictly following **Option ${slot.letter}'s 640x400 Board Composition** above (fit cleanly within 640x400 with zero clipping/overflow), showcasing these reusable neutral UI parts:
-     * Framed panel with styled title header ("타이틀 헤더" + close SVG button styled per contract)
-     * Tab navigation ("탭 01" active, "탭 02", "탭 03") — horizontal strip, inline segmented bar, beveled tabs, or vertical rail according to Option ${slot.letter}'s layout
-     * Button hierarchy (Primary "확인", Secondary "취소", Disabled/Ghost "비활성")
-     * Progress / stat gauges ("게이지 A 82%", "게이지 B 58%")
-     * 4 reusable slots ("슬롯 01"-"04", one selected state, using clean neutral geometric SVG symbols — NOT IP motifs)
-     * Compact info card, status badge ("NEW" / "LV. 10"), toggle or slider, and neutral counter ("12,400")
-3. **ACHROMATIC BACKDROP / ZERO SCENIC BACKGROUND (CRITICAL)**:
-   - Keep \`html, body\` and the outermost 640x400 root wrapper strictly \`background: transparent\` — Studio places a neutral achromatic backdrop behind your UI.
-   - NEVER draw game-world scenes, skies, dungeons, colored full-bleed backdrop gradients, spotlights, lens flares, vignettes, or floating background particles.
-4. **RAW DELIMITED OUTPUT (NO JSON-ESCAPED HTML/CSS)**:
-   - Write full, uncompromised CSS and HTML/inline-SVG in the raw <<<HTML>>> and <<<CSS>>> blocks below. No \`<script>\`, no external image URLs.
-   - Name "title" and "branchTag" strictly after Option ${slot.letter}'s **distinct visual UI style** (e.g., "${slot.letter}. 글로시 라운드 베벨"), NOT fake game/place names, and ensure \`pillars\` Hex palette / shape / surface / spacing values accurately reflect Option ${slot.letter}'s actual CSS!
-
-OUTPUT FORMAT (STRICT — emit ONLY these 3 raw blocks in exact order, no prose before or after, no markdown fences around the blocks):
-<<<META>>>
-{
-  "id": "r${round}-${slot.idSuffix}",
-  "title": "${slot.letter}. 짧은 한국어 스타일명 (시각 방향 중심)",
-  "branchTag": "짧은 시각 스타일 태그",
-  "rationale": "한국어 1문장 시각 스타일 설명 (다른 시안 대비 차별점 포함)",
-  "borrowedTraits": ["시각 특징 1", "시각 특징 2", "시각 특징 3"],
-  "fontImports": ["https://fonts.googleapis.com/css2?family=..."],
-  "pillars": {
-    "color": {
-      "palette": {
-        "canvas": "#...", "panel": "#...", "card": "#...", "border": "#...",
-        "text": "#...", "secondaryText": "#...", "accent": "#...", "secondaryAccent": "#..."
-      },
-      "semantic": { "positive": "#...", "warning": "#...", "danger": "#..." },
-      "summaryLabel": "한국어 팔레트 요약"
-    },
-    "typography": {
-      "displayFamily": ["..."], "bodyFamily": ["..."], "monoFamily": ["..."],
-      "scale": 1.0, "headingWeight": 800, "summaryLabel": "한국어 타이포 요약"
-    },
-    "shape": {
-      "containerStyle": "solid" | "outlined" | "glass" | "beveled" | "hardShadow" | "minimal",
-      "silhouette": "rect" | "rounded" | "chamfer" | "notch" | "octagon" | "skew",
-      "corners": 12, "strokeWidth": 2, "innerStrokeStyle": "none" | "solid" | "dashed" | "double" | "stitch",
-      "ornamentKind": "none" | "bracket" | "diamond" | "tack" | "filigree" | "rune" | "stepped" | "crosshair",
-      "dividerStyle": "line" | "perforated" | "diamondRule" | "techTick" | "ornateCrest",
-      "bottomLipDepth": 3, "summaryLabel": "한국어 형태 요약"
-    },
-    "surface": {
-      "patternKind": "none" | "diagonalHatch" | "scanline" | "linen" | "noise" | "halftone" | "arcaneGrid",
-      "patternOpacity": 0.05, "glassBlurPx": 0, "sheenIntensity": 0.35, "depth": 0.5, "shadowOpacity": 0.25,
-      "summaryLabel": "한국어 표면 요약"
-    },
-    "spacing": {
-      "density": "compact" | "balanced" | "airy", "spacingScale": 1.0, "summaryLabel": "한국어 간격 요약"
-    }
-  }
-}
-<<<HTML>>>
-<div class="...">...raw 640x400 pure UI specimen HTML + inline SVG on transparent root...</div>
-<<<CSS>>>
-/* raw high-craft CSS faithfully implementing Option ${slot.letter}'s variation contract & shared style DNA */
-<<<END>>>`;
-}
-
-function buildVisualCriticPrompt({
-  cliId,
-  slot,
-  styleContract,
-  visualRefs = [],
-  renderedPngPath,
-  currentHtml,
-  currentCss,
-}) {
-  const isCanonical = slot.criticMode === 'canonical';
-  const imageLines = [];
-  visualRefs.forEach((img, i) => {
-    const refTag = isCanonical
-      ? 'REFERENCE UI CHROME — MATCH CLOSELY'
-      : `REFERENCE UI CHROME — SHARED CRAFT DNA ONLY (DO NOT REVERT OPTION ${slot.letter}'S VARIATION BACK TO THIS)`;
-    imageLines.push(
-      `- Image ${i + 1} [${refTag}]: "${img.label || img.name || `Ref ${i + 1}`}" | filePath="${img.path}"`
-    );
-  });
-  imageLines.push(
-    `- Image ${visualRefs.length + 1} [CURRENT RENDERED DRAFT 640x400 — INSPECT & POLISH THIS]: "${slot.letter} Rendered Preview" | filePath="${renderedPngPath}"`
-  );
-
-  const rubricBlock = isCanonical
-    ? `VISUAL CRITIQUE & REPAIR RUBRIC (OPTION A CANONICAL FIDELITY — COMPARE RENDERED DRAFT AGAINST REFERENCE UI CHROME + STYLE CONTRACT):
-1. **Frame & Border Stack Fidelity**: Did borders collapse into generic thin 1px web lines? Restore authentic outer keyline, rim thickness, inner top highlight, recessed well depth, corner geometry (radius/chamfer/skew/pixel), and corner ornaments.
-2. **Materiality, Gloss & Depth**: Does the rendered preview match the reference's gloss breaks, bevel bottom lips, hard offset shadows, metallic/parchment gradients, or glass translucency? Eliminate flat/generic SaaS feel.
-3. **Component Craft Parity**: Compare header bar, active vs. inactive tabs, primary/secondary/disabled buttons, gauge track/fill/segments, and selected vs. default slots against the reference chrome.
-4. **Typography, Legibility & Anti-Patterns**: Check font weight, outline/text-shadow legibility, contrast, 640x400 overflow/clipping, and eliminate ANY violation of \`forbiddenAntiPatterns\`. Keep the outermost 640x400 root \`background: transparent\` and keep all text neutral (zero IP content).`
-    : `VISUAL CRITIQUE & REPAIR RUBRIC (OPTION ${slot.letter} VARIATION-PRESERVING CRAFT POLISH):
-0. **ANTI-CONVERGENCE GUARDRAIL (HIGHEST PRIORITY — NEVER REVERT TO OPTION A / ORIGINAL REFERENCE)**:
-   - DO NOT overwrite Option ${slot.letter}'s intended palette/lightness polarity, ornament reduction or amplification, flatter or deeper bevel weight, or 640x400 board layout back to match the original reference screenshot!
-   - If the rendered preview drifted TOO CLOSE to the original reference and failed to clearly express Option ${slot.letter}'s variation deltas (e.g., D did not actually invert polarity/palette, B is still too heavy/ornate, C is not noticeably richer/more dimensional than a baseline), **AMPLIFY Option ${slot.letter}'s intended variation** while keeping authentic game UI craft!
-1. **Game UI Craft Quality (Within Option ${slot.letter}'s Variation)**: Eliminate generic thin 1px gray SaaS borders, unstyled flat controls, or sloppy alignment. Ensure Option ${slot.letter}'s keylines, highlights, recessed wells, and component states look like a shipped game UI.
-2. **Style Family Cohesion & Anti-Patterns**: Verify the draft still clearly belongs to the same game UI family (shared border vocabulary & typography voice) and has ZERO violations of \`forbiddenAntiPatterns\`.
-3. **Typography, Contrast & 640x400 Fit**: Verify strong text contrast on Option ${slot.letter}'s surfaces, crisp tabular numbers, zero clipping/overflow inside 640x400, strictly \`background: transparent\` on the outermost root, and strictly neutral Korean UI labels (zero IP content).`;
-
-  return `You are a Principal Game UI Visual QA Critic performing a surgical **Render-and-Compare** polish pass on Option ${slot.letter}.
-
-IMAGES:
-${imageLines.join('\n')}
-
-${buildCliImageInstruction(cliId, imageLines.length)}
-
-${isCanonical ? 'TARGET UI STYLE CONTRACT:' : 'SHARED UI STYLE DNA (REFERENCE GRAMMAR & ANTI-PATTERNS):'}
-${formatContractForPrompt(styleContract)}
-
-${buildSlotVariationBlock(slot, styleContract)}
-
-CURRENT HTML:
-${String(currentHtml || '').slice(0, 14000)}
-
-CURRENT CSS:
-${String(currentCss || '').slice(0, 16000)}
-
-${rubricBlock}
-
-OUTPUT FORMAT (STRICT — emit ONLY the refined raw blocks, no commentary, no markdown fences):
-<<<CSS>>>
-/* COMPLETE refined CSS replacing CURRENT CSS */
-<<<HTML>>>
-<!-- OPTIONAL: emit complete updated HTML ONLY if SVG ornaments, layout structure, or markup wrappers need adjustment; otherwise omit <<<HTML>>> entirely -->
-<<<END>>>`;
-}
-
-function buildDraftsPrompt(payload, workspaceDir) {
-  return buildSingleDraftPrompt(payload, workspaceDir, DRAFT_SLOTS[0]);
-}
-
 function buildMaterializePrompt(payload) {
   const { prompt, mixedPillars, conceptStyleReference } = payload || {};
 
@@ -1287,19 +969,22 @@ function sanitizeDraftHtml(html) {
     .replace(/<(object|embed|meta|link|base)[^>]*>/gi, '')
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/javascript:/gi, '')
-    .trim()
-    .slice(0, 32000);
+    .trim();
 }
+
+/** An @import; comments and strings are matched so that they stay, and font URLs hold semicolons of their own */
+const CSS_IMPORT =
+  /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|@import\b(?:url\([^)]*(?:\)|$)|"[^"]*"|'[^']*'|[^;"'])+;?/gi;
+const FONT_IMPORT = /^@import\s*(?:url\(\s*)?["']?https:\/\/(?:fonts\.googleapis\.com|cdn\.jsdelivr\.net|fastly\.jsdelivr\.net)\//i;
 
 function sanitizeDraftCss(css) {
   if (typeof css !== 'string' || !css.trim()) return undefined;
   return css
     .replace(/<\/style>/gi, '')
-    .replace(/@import\s+(?:url\()?\s*['"]?(?!https:\/\/fonts\.googleapis\.com|https:\/\/cdn\.jsdelivr\.net|https:\/\/fastly\.jsdelivr\.net)[^;'")]+['"]?\)?[^;]*;/gi, '')
+    .replace(CSS_IMPORT, (m) => (m.startsWith('@') && !FONT_IMPORT.test(m) ? '' : m))
     .replace(/expression\s*\(/gi, '')
     .replace(/javascript:/gi, '')
-    .trim()
-    .slice(0, 32000);
+    .trim();
 }
 
 function sanitizeFontImports(urls) {
@@ -1308,44 +993,36 @@ function sanitizeFontImports(urls) {
     .map((u) => String(u || '').trim())
     .filter((u) =>
       /^https:\/\/(fonts\.googleapis\.com|cdn\.jsdelivr\.net|fastly\.jsdelivr\.net|unpkg\.com)\//i.test(u)
-    )
-    .slice(0, 6);
+    );
   return safe.length > 0 ? safe : undefined;
 }
 
-function sanitizeScreenHtml(html, maxChars = 100000) {
+/** Same rules as sanitizeCustomScreenHtml in packages/renderer-web/src/stage-renderer.ts */
+function sanitizeScreenHtml(html) {
   if (typeof html !== 'string' || !html.trim()) return undefined;
   return html
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    // Comments stay whole, so a tag named in one does not take the markup up to the next closing tag with it
+    .replace(/<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style)\b[^>]*>[\s\S]*?<\/\1\b[^>]*(?:>|$)/gi, (m) => (m.startsWith('<!--') ? m : ''))
     .replace(/<\/?(?:script|iframe|object|embed|meta|link|base|style)\b[^>]*>/gi, '')
     .replace(/(?:href|src|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '')
-    .trim()
-    .slice(0, maxChars);
+    .trim();
 }
 
-function sanitizeScreenCss(css, maxChars = 80000) {
+function sanitizeScreenCss(css) {
   if (typeof css !== 'string' || !css.trim()) return undefined;
   return css
     .replace(/<\/style>/gi, '')
-    .replace(/@import\b[^;]+;?/gi, '')
+    .replace(CSS_IMPORT, (m) => (m.startsWith('@') ? '' : m))
     .replace(/expression\s*\(/gi, 'blocked(')
     .replace(/javascript\s*:/gi, '')
-    .trim()
-    .slice(0, maxChars);
+    .trim();
 }
 
-function sanitizeScreenJs(js, maxChars = 60000) {
+function sanitizeScreenJs(js) {
   if (typeof js !== 'string' || !js.trim()) return undefined;
   return js
     .replace(/<\/script/gi, '<\\/script')
-    .trim()
-    .slice(0, maxChars);
-}
-
-function stripOuterCodeFence(str) {
-  const trimmed = String(str || '').trim();
-  const match = trimmed.match(/^```[a-z0-9_-]*\s*\r?\n([\s\S]*?)\r?\n```\s*$/i);
-  return match ? match[1].trim() : trimmed;
+    .trim();
 }
 
 function pickCleanStringRecord(obj, allowedKeys, maxLen = 420) {
@@ -1495,108 +1172,6 @@ function normalizeStyleContract(raw) {
   };
 }
 
-function parseDelimitedDraftResponse(rawText) {
-  const text = String(rawText || '');
-  const markerRe = /<<<(META|HTML|CSS|END)>>>/gi;
-  const markers = [];
-  let m;
-  while ((m = markerRe.exec(text)) !== null) {
-    markers.push({
-      tag: m[1].toUpperCase(),
-      index: m.index,
-      endIndex: m.index + m[0].length,
-    });
-  }
-
-  if (markers.length > 0 && markers.some((x) => x.tag === 'META' || x.tag === 'HTML')) {
-    const blocks = {};
-    for (let i = 0; i < markers.length; i++) {
-      const cur = markers[i];
-      if (cur.tag === 'END') break;
-      const next = markers[i + 1];
-      const slice = text.slice(cur.endIndex, next ? next.index : text.length);
-      blocks[cur.tag] = stripOuterCodeFence(slice);
-    }
-
-    const metaObj = blocks.META ? extractJsonObject(blocks.META) || {} : {};
-    const htmlStr = blocks.HTML || metaObj.previewHtml || '';
-    const cssStr = blocks.CSS || metaObj.previewCss || '';
-
-    if (htmlStr.trim().length > 0 || metaObj.pillars || metaObj.title) {
-      return {
-        ...metaObj,
-        ...(htmlStr.trim().length > 0 ? { previewHtml: htmlStr } : {}),
-        ...(cssStr.trim().length > 0 ? { previewCss: cssStr } : {}),
-      };
-    }
-  }
-
-  // Fallback: model responded with legacy single JSON object
-  const jsonFallback = extractJsonObject(text);
-  if (jsonFallback) return jsonFallback;
-  return null;
-}
-
-function parseCriticPatchResponse(rawText) {
-  const text = String(rawText || '');
-  const markerRe = /<<<(CSS|HTML|END)>>>/gi;
-  const markers = [];
-  let m;
-  while ((m = markerRe.exec(text)) !== null) {
-    markers.push({
-      tag: m[1].toUpperCase(),
-      index: m.index,
-      endIndex: m.index + m[0].length,
-    });
-  }
-
-  if (markers.length > 0 && markers.some((x) => x.tag === 'CSS')) {
-    const blocks = {};
-    for (let i = 0; i < markers.length; i++) {
-      const cur = markers[i];
-      if (cur.tag === 'END') break;
-      const next = markers[i + 1];
-      const slice = text.slice(cur.endIndex, next ? next.index : text.length);
-      blocks[cur.tag] = stripOuterCodeFence(slice);
-    }
-
-    const cleanCss = sanitizeDraftCss(blocks.CSS || '');
-    if (!cleanCss || cleanCss.length < 120) return null;
-
-    let cleanHtml;
-    if (blocks.HTML) {
-      const sanitized = sanitizeDraftHtml(blocks.HTML);
-      const withoutComments = sanitized ? sanitized.replace(/<!--[\s\S]*?-->/g, '').trim() : '';
-      if (withoutComments.length >= 80 && /<[a-z]/i.test(withoutComments)) {
-        cleanHtml = sanitized;
-      }
-    }
-
-    return {
-      previewCss: cleanCss,
-      ...(cleanHtml ? { previewHtml: cleanHtml } : {}),
-    };
-  }
-
-  // Fallback: model responded with JSON patch
-  const jsonFallback = extractJsonObject(text);
-  if (jsonFallback && typeof jsonFallback === 'object') {
-    const cleanCss = sanitizeDraftCss(jsonFallback.previewCss || jsonFallback.css || '');
-    if (cleanCss && cleanCss.length >= 120) {
-      const rawHtml = jsonFallback.previewHtml || jsonFallback.html;
-      const sanitizedHtml = rawHtml ? sanitizeDraftHtml(rawHtml) : undefined;
-      const withoutComments = sanitizedHtml ? sanitizedHtml.replace(/<!--[\s\S]*?-->/g, '').trim() : '';
-      const validHtml = withoutComments.length >= 80 && /<[a-z]/i.test(withoutComments) ? sanitizedHtml : undefined;
-      return {
-        previewCss: cleanCss,
-        ...(validHtml ? { previewHtml: validHtml } : {}),
-      };
-    }
-  }
-
-  return null;
-}
-
 const VALID_CONTAINERS = new Set(['solid', 'outlined', 'glass', 'beveled', 'hardShadow', 'minimal']);
 const VALID_SILHOUETTES = new Set(['rect', 'rounded', 'chamfer', 'notch', 'octagon', 'skew']);
 const VALID_INNER = new Set(['none', 'solid', 'dashed', 'double', 'stitch']);
@@ -1726,17 +1301,7 @@ function normalizeDraftPillars(raw, fallback) {
   return { color, typography, shape, surface, spacing };
 }
 
-function normalizeSingleDraft(rawInput, round = 1, slotIndex = 0) {
-  const raw =
-    rawInput && typeof rawInput === 'object'
-      ? Array.isArray(rawInput.drafts) && rawInput.drafts[0]
-        ? rawInput.drafts[0]
-        : rawInput.draft && typeof rawInput.draft === 'object'
-          ? rawInput.draft
-          : rawInput
-      : null;
-  if (!raw || typeof raw !== 'object') return null;
-
+function normalizeSingleDraft(raw, slotIndex) {
   const letters = ['A', 'B', 'C', 'D'];
   const letter = letters[slotIndex] || String(slotIndex + 1);
   const titleStr = String(raw.title || `${letter}. 시안 ${slotIndex + 1}`);
@@ -1746,7 +1311,7 @@ function normalizeSingleDraft(rawInput, round = 1, slotIndex = 0) {
   const fontImports = sanitizeFontImports(raw.fontImports);
 
   return {
-    id: String(raw.id || `r${round}-${letter.toLowerCase()}`),
+    id: raw.id,
     title: prefixedTitle,
     branchTag: String(raw.branchTag || 'AI 해석 분기'),
     rationale: String(raw.rationale || 'AI가 컨셉과 레퍼런스를 분석해 도출한 시안입니다.'),
@@ -1764,23 +1329,14 @@ function normalizeSingleDraft(rawInput, round = 1, slotIndex = 0) {
   };
 }
 
-function normalizeDraftList(parsed, round = 1) {
-  const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.drafts) ? parsed.drafts : [];
-  if (arr.length === 0) return null;
-  return arr
-    .slice(0, 4)
-    .map((raw, idx) => normalizeSingleDraft(raw, round, idx))
-    .filter(Boolean);
-}
-
 /** Turns a CLI answer into the ScreenSpec the Studio stores */
-function buildScreenResult({ parsed, payload, task, cliId, cliLabel, durationMs, maxChars, warnings = [], newTokens, rawValueCount }) {
+function buildScreenResult({ parsed, payload, task, cliId, cliLabel, durationMs, warnings = [], newTokens, rawValueCount }) {
   const rawScreen =
     parsed.screen ||
     (parsed.customHtml || (parsed.id && (parsed.root || parsed.acts)) ? parsed : null);
-  const customHtml = sanitizeScreenHtml(rawScreen?.customHtml || rawScreen?.previewHtml, maxChars?.html);
-  const customCss = sanitizeScreenCss(rawScreen?.customCss || rawScreen?.previewCss, maxChars?.css);
-  const customJs = sanitizeScreenJs(rawScreen?.customJs, maxChars?.js);
+  const customHtml = sanitizeScreenHtml(rawScreen?.customHtml);
+  const customCss = sanitizeScreenCss(rawScreen?.customCss);
+  const customJs = sanitizeScreenJs(rawScreen?.customJs);
   const fontImports = sanitizeFontImports(
     rawScreen?.fontImports || payload?.existingScreen?.fontImports || payload?.conceptStyleReference?.fontImports
   );
@@ -1891,11 +1447,10 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
 
   // Stage 01 3-Stage High-Fidelity Pipeline:
   // Step 1: Extract UiStyleContract (pure UI chrome grammar + anti-patterns + UI crop boxes)
-  // Step 2: Generate 4 parallel drafts in raw <<<META>>>/<<<HTML>>>/<<<CSS>>> blocks using cropped UI refs
-  // Step 3: Render-and-Compare (capture 640x400 PNGs in the host's browser -> 1-pass VLM critic polish)
+  // Step 2: Generate 4 parallel drafts as files, each in its own folder, using cropped UI refs
+  // Step 3: Render-and-Compare (capture 640x400 PNGs in the host's browser -> 1-pass VLM critic polish of the same files)
   if (task === 'drafts') {
     const startAllMs = Date.now();
-    const round = payload?.round || 1;
     const jobTempDir = mkdtempSync(join(workRoot ?? tmpdir(), 'gdt-drafts-job-'));
     const isCanceled = () => Boolean(jobId && canceledJobIds.has(jobId));
 
@@ -1967,7 +1522,6 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
         Array.isArray(croppedRefs) && croppedRefs.length > 0
           ? croppedRefs.map((c) => ({ path: c.path, label: c.label }))
           : resolvedImageRefs.map((r) => ({ path: r.absPath, label: r.name }));
-      const step2ImagePaths = visualRefs.map((v) => v.path);
 
       if (isCanceled()) {
         return {
@@ -1979,213 +1533,53 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
         };
       }
 
-      // ── Step 2 (2/3단계): UI 스타일 계약서 기반 시안 4종 병렬 생성 ──
-      let doneCount = 0;
-      const draftHeartbeat = setInterval(() => {
-        reportProgress(
-          `${chosen.label}가 UI 문법 기반 시안 4종을 생성 중... (2/3단계 · ${doneCount}/4 완료 · ${formatElapsedKo(Date.now() - startAllMs)})`
-        );
-      }, 5000);
-      reportProgress(`${chosen.label}가 UI 문법 기반 시안 4종을 생성 중... (2/3단계 · 0/4 완료)`);
-      let slotResults;
+      // ── Step 2, 3 (2/3, 3/3단계): 시안 4종 병렬 생성, 렌더링, 같은 파일에서 1회 시각 교정 ──
+      let progress = null;
+      const showProgress = () => {
+        if (!progress) return;
+        const elapsed = formatElapsedKo(Date.now() - startAllMs);
+        reportProgress(`${chosen.label}가 ${progress.label} (${progress.step} · ${elapsed})`);
+      };
+      const heartbeat = setInterval(showProgress, 5000);
+      let outcome;
       try {
-        slotResults = await Promise.all(
-          DRAFT_SLOTS.map(async (slot, idx) => {
-            const slotPrompt = buildSingleDraftPrompt(payload, workspaceDir, slot, {
-              cliId,
-              styleContract,
-              visualRefs,
-            });
-            const res = await spawnCliCommand(
+        outcome = await runDraftWorkspaceTask({
+          workRoot,
+          payload,
+          styleContract,
+          visualRefs,
+          normalizeDraft: normalizeSingleDraft,
+          captureSpecimen: visualHelpers.captureSpecimenPng,
+          report: (label, step) => {
+            progress = { label, step };
+            showProgress();
+          },
+          isCanceled,
+          runAgent: ({ prompt, cwd, imagePaths: agentImages, stage }) =>
+            spawnCliCommand(
               cliId,
               chosen.commandPath,
-              slotPrompt,
+              prompt,
               workspaceDir,
-              step2ImagePaths,
-              360000,
+              agentImages,
+              600000,
               null,
               null,
-              jobId
-            );
-            doneCount += 1;
-            reportProgress(
-              `${chosen.label}가 UI 문법 기반 시안 4종을 생성 중... (2/3단계 · ${doneCount}/4 완료 · ${formatElapsedKo(Date.now() - startAllMs)})`
-            );
-            if (!res.ok) {
-              return { ok: false, canceled: Boolean(res.canceled), error: res.error, idx, slot };
-            }
-            const parsed = parseDelimitedDraftResponse(res.rawText);
-            if (!parsed) {
-              const preview = String(res.rawText || '').trim().replace(/\s+/g, ' ').slice(0, 140);
-              return {
-                ok: false,
-                canceled: false,
-                error: preview ? `시안 파싱 실패 (${preview})` : '시안 파싱 실패',
-                idx,
-                slot,
-              };
-            }
-            const draft = normalizeSingleDraft(parsed, round, idx);
-            if (!draft) {
-              return { ok: false, canceled: false, error: '시안 구조 누락', idx, slot };
-            }
-            draft.id = `r${round}-${slot.idSuffix}`;
-            return { ok: true, draft, idx, slot };
-          })
-        );
+              jobId,
+              cwd,
+              stage
+            ),
+        });
       } finally {
-        clearInterval(draftHeartbeat);
-      }
-
-      if (slotResults.some((r) => r.canceled) || isCanceled()) {
-        return {
-          ok: false,
-          canceled: true,
-          error: '사용자가 AI 작업을 취소했습니다.',
-          cliId,
-          durationMs: Date.now() - startAllMs,
-        };
-      }
-
-      const validEntries = slotResults
-        .filter((r) => r.ok && r.draft)
-        .sort((a, b) => a.idx - b.idx);
-      const drafts = validEntries.map((r) => r.draft);
-
-      if (drafts.length === 0) {
-        const firstErr = slotResults.find((r) => !r.ok)?.error || '시안 생성 실패';
-        return {
-          ok: false,
-          error: `${cliId} CLI 시안 생성에 실패했습니다: ${firstErr}`,
-          cliId,
-          durationMs: Date.now() - startAllMs,
-        };
-      }
-
-      // ── Step 3 (3/3단계): 오프스크린 렌더링 캡처 + Render-and-Compare 1회 시각 교정 ──
-      if (typeof visualHelpers.captureSpecimenPng === 'function' && !isCanceled()) {
-        const renderDir = join(jobTempDir, 'renders');
-        const renderCandidates = validEntries.filter((e) => e.draft.previewHtml && e.draft.previewCss);
-        if (renderCandidates.length > 0) {
-          reportProgress(
-            `${chosen.label}가 시안 렌더링 캡처 및 시각 교정 준비 중... (3/3단계 · ${formatElapsedKo(Date.now() - startAllMs)})`
-          );
-          const capturedItems = [];
-          for (const entry of renderCandidates) {
-            if (isCanceled()) break;
-            const panelL = entry.draft.pillars?.color?.palette?.panel?.l ?? 0.2;
-            const backdropColor = panelL >= 0.57 ? '#e5e5e5' : '#1c1c1e';
-            const pngPath = join(renderDir, `draft-${entry.draft.id}.png`);
-            try {
-              const capRes = await visualHelpers.captureSpecimenPng({
-                html: entry.draft.previewHtml,
-                css: entry.draft.previewCss,
-                fontImports: entry.draft.fontImports || [],
-                outPath: pngPath,
-                backdropColor,
-              });
-              if (capRes?.ok && existsSync(pngPath)) {
-                capturedItems.push({ ...entry, pngPath });
-              }
-            } catch {
-              // Skip capture failure for this slot
-            }
-          }
-
-          if (isCanceled()) {
-            return {
-              ok: false,
-              canceled: true,
-              error: '사용자가 AI 작업을 취소했습니다.',
-              cliId,
-              durationMs: Date.now() - startAllMs,
-            };
-          }
-
-          if (capturedItems.length > 0) {
-            let criticDone = 0;
-            const totalCritic = capturedItems.length;
-            const criticHeartbeat = setInterval(() => {
-              reportProgress(
-                `${chosen.label}가 레퍼런스 대비 시각 교정 중... (3/3단계 · ${criticDone}/${totalCritic} 완료 · ${formatElapsedKo(Date.now() - startAllMs)})`
-              );
-            }, 5000);
-            reportProgress(
-              `${chosen.label}가 레퍼런스 대비 시각 교정 중... (3/3단계 · 0/${totalCritic} 완료)`
-            );
-            let criticResults;
-            try {
-              criticResults = await Promise.all(
-                capturedItems.map(async (item) => {
-                  const criticPrompt = buildVisualCriticPrompt({
-                    cliId,
-                    slot: item.slot,
-                    styleContract,
-                    visualRefs,
-                    renderedPngPath: item.pngPath,
-                    currentHtml: item.draft.previewHtml,
-                    currentCss: item.draft.previewCss,
-                  });
-                  const criticImages = [...step2ImagePaths, item.pngPath];
-                  const cRes = await spawnCliCommand(
-                    cliId,
-                    chosen.commandPath,
-                    criticPrompt,
-                    workspaceDir,
-                    criticImages,
-                    240000,
-                    null,
-                    null,
-                    jobId,
-                    null,
-                    'review'
-                  );
-                  criticDone += 1;
-                  reportProgress(
-                    `${chosen.label}가 레퍼런스 대비 시각 교정 중... (3/3단계 · ${criticDone}/${totalCritic} 완료 · ${formatElapsedKo(Date.now() - startAllMs)})`
-                  );
-                  if (!cRes.ok) {
-                    return { ok: false, canceled: Boolean(cRes.canceled), item };
-                  }
-                  const patch = parseCriticPatchResponse(cRes.rawText);
-                  return { ok: Boolean(patch), canceled: false, patch, item };
-                })
-              );
-            } finally {
-              clearInterval(criticHeartbeat);
-            }
-
-            if (criticResults.some((r) => r.canceled) || isCanceled()) {
-              return {
-                ok: false,
-                canceled: true,
-                error: '사용자가 AI 작업을 취소했습니다.',
-                cliId,
-                durationMs: Date.now() - startAllMs,
-              };
-            }
-
-            for (const r of criticResults) {
-              if (r.ok && r.patch) {
-                r.item.draft.previewCss = r.patch.previewCss;
-                if (r.patch.previewHtml) {
-                  r.item.draft.previewHtml = r.patch.previewHtml;
-                }
-              }
-            }
-          }
-        }
+        clearInterval(heartbeat);
       }
 
       const durationMs = Date.now() - startAllMs;
-      return {
-        ok: true,
-        task,
-        cliId,
-        durationMs,
-        drafts,
-        ...(styleContract ? { styleContract } : {}),
-      };
+      if (!outcome.ok) {
+        const error = outcome.canceled ? outcome.error : `${cliId} CLI 시안 생성에 실패했습니다: ${outcome.error}`;
+        return { ok: false, canceled: Boolean(outcome.canceled), error, cliId, durationMs };
+      }
+      return { ...outcome, task, cliId, durationMs, ...(styleContract ? { styleContract } : {}) };
     } finally {
       if (jobId) canceledJobIds.delete(jobId);
       try {
@@ -2256,9 +1650,9 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
       captureScreen: visualHelpers.captureScreen,
       captureSpecimen: visualHelpers.captureSpecimenPng,
       cleanSources: ({ html, css, js }) => ({
-        html: sanitizeScreenHtml(html, MAX_SOURCE_CHARS.html) ?? '',
-        css: sanitizeScreenCss(css, MAX_SOURCE_CHARS.css) ?? '',
-        js: sanitizeScreenJs(js, MAX_SOURCE_CHARS.js) ?? '',
+        html: sanitizeScreenHtml(html) ?? '',
+        css: sanitizeScreenCss(css) ?? '',
+        js: sanitizeScreenJs(js) ?? '',
       }),
       report: (label) => reportProgress(`'${screenName}' ${label}`),
       isCanceled: () => Boolean(jobId && canceledJobIds.has(jobId)),
@@ -2292,7 +1686,6 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
       cliId,
       cliLabel: chosen.label,
       durationMs,
-      maxChars: MAX_SOURCE_CHARS,
       warnings: outcome.warnings,
       newTokens: outcome.newTokens,
       rawValueCount: outcome.rawValueCount,
@@ -2531,12 +1924,8 @@ module.exports = {
   cancelActiveAiTasks,
   setChatAgent,
   setVisualHelpers,
-  DRAFT_SLOTS,
   buildStyleContractPrompt,
-  buildSingleDraftPrompt,
-  buildVisualCriticPrompt,
   normalizeStyleContract,
   buildScreenResult,
-  parseDelimitedDraftResponse,
-  parseCriticPatchResponse,
+  sanitizeDraftCss,
 };

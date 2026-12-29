@@ -68,7 +68,6 @@ export function listDesignSources(session: ConceptDraftSession, main: ConceptDra
     previewHtml: draft.previewHtml,
     previewCss: draft.previewCss,
     fontImports: draft.fontImports,
-    ...(draft.id === main?.id ? { styleContract: session.styleContract } : {}),
     pillars,
   }));
 }

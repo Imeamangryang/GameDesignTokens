@@ -19,6 +19,7 @@ const {
 const { tmpdir } = require('node:os');
 const { basename, join, relative } = require('node:path');
 const { PARTS_PAGE_WIDTH, copyReferences, readText, writeSpecimen, writeText } = require('./agent-folder.cjs');
+const { FONT_URL_RE, findBlockedCode } = require('./blocked-code.cjs');
 const { copyFeedbackPictures } = require('./feedback-capture.cjs');
 const { buildReviewBrief, buildScreenBrief, buildTokenBrief } = require('./screen-brief.cjs');
 const {
@@ -36,7 +37,6 @@ const {
 const SHELL_SLOTS = { html: 'GDT_SLOT_HTML', css: '/*GDT_SLOT_CSS*/', js: '/*GDT_SLOT_JS*/' };
 const RENDERED_CONTEXT_SCREENS = 4;
 const MAX_SOURCE_CHARS = { html: 300000, css: 300000, js: 300000 };
-const FONT_URL_RE = /^https:\/\/(fonts\.googleapis\.com|cdn\.jsdelivr\.net|fastly\.jsdelivr\.net)\//i;
 
 const TARGET_FILES = ['screen.html', 'screen.css', 'screen.js', 'meta.json', 'tokens.json'];
 
@@ -107,7 +107,6 @@ function buildPreviewDocument(previewShell, { html, css, js, fontImports }, asse
     text.replace(ASSET_REF, (ref, id) => (known.has(id) ? `${assets.baseUrl}/api/assets/file/${id}` : ref));
   const fontLinks = (Array.isArray(fontImports) ? fontImports : [])
     .filter((u) => typeof u === 'string' && FONT_URL_RE.test(u.trim()))
-    .slice(0, 6)
     .map((u) => `<link rel="stylesheet" href="${u.trim().replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" />`)
     .join('\n');
   return String(previewShell)
@@ -173,6 +172,9 @@ function checkTarget(target, plannedIds, assetIds) {
   for (const id of assetRefs) {
     if (!assetIds.has(id)) issues.push({ kind: 'asset', message: `목록에 없는 리소스를 사용합니다: asset://${id}` });
   }
+  // Not errors: the screen works without them, so they are no reason to drop a revision
+  const blocked = findBlockedCode({ html: target.html, css: target.css, fontImports: target.meta.fontImports });
+  issues.push(...blocked.map((message) => ({ kind: 'blocked', message })));
   return issues;
 }
 

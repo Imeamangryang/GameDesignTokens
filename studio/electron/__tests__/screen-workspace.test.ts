@@ -43,7 +43,14 @@ function run(over: Record<string, unknown> = {}, payload: Record<string, unknown
     payload: {
       screenPlan: plan,
       plannedScreens: [plan, { id: 'settings', name: '설정' }],
-      conceptStyleReference: { title: '먹', previewHtml: '<b>먹</b>', previewCss: longCss },
+      conceptStyleReference: {
+        title: '먹',
+        rationale: '번지는 먹',
+        fontImports: ['https://fonts.googleapis.com/css2?family=Ink'],
+        styleContract: { designThesis: '하단 상태 바' },
+        previewHtml: '<b>먹</b>',
+        previewCss: longCss,
+      },
       previewShell,
       ...payload,
     },
@@ -83,6 +90,10 @@ describe('screen mockup workspace', () => {
       runAgent: async (call: AgentCall) => {
         cwd = call.cwd;
         expect(readFileSync(join(cwd, 'style/specimen.css'), 'utf8')).toBe(longCss);
+        // The style analysis is about the drafts the user did not pick too, so it stays out
+        expect(readFileSync(join(cwd, 'style/notes.md'), 'utf8')).toBe(
+          '# 먹\n\n번지는 먹\n\nFonts:\nhttps://fonts.googleapis.com/css2?family=Ink'
+        );
         expect(readFileSync(join(cwd, 'screens/settings/screen.html'), 'utf8')).toContain('뒤로');
         expect(readFileSync(join(cwd, 'tokens.css'), 'utf8')).toMatch(/--gdt-color-accent-primary:/);
         expect(call.prompt).toContain('settings (설정)');
@@ -134,6 +145,25 @@ describe('screen mockup workspace', () => {
     expect(stages).toEqual(['create', 'review']);
     expect(res.parsed?.screen.customHtml).toBe('<i>고침</i>');
     expect(res.warnings).toEqual([]);
+  });
+
+  it('tells the agent which code is blocked, and the user about what is left of it', async () => {
+    const prompts: string[] = [];
+    const res = await run({
+      captureScreen: fakeCapture,
+      runAgent: async (call: AgentCall) => {
+        prompts.push(call.prompt);
+        if (call.stage === 'create') write(call.cwd, '<style>.a{}</style><i>처음</i>', { 'screen.css': '@import "x.css";' });
+        // One blocked thing more than before is no reason to drop the revision
+        else write(call.cwd, '<iframe></iframe><object></object><i>고침</i>', { 'screen.css': '@import "x.css";' });
+        return { ok: true };
+      },
+    });
+    expect(prompts[1]).toContain('- screen.html의 <style> 태그는');
+    expect(prompts[1]).toContain('- screen.css의 @import는');
+    expect(res.parsed?.screen.customHtml).toContain('고침');
+    expect(res.warnings).toHaveLength(3);
+    expect(res.warnings?.join()).not.toContain('<style>');
   });
 
   it.each([
@@ -464,5 +494,12 @@ describe('screen mockup workspace', () => {
     expect(doc).toContain('<b>$&</b>');
     expect(doc).toContain('const a = "$1";');
     expect(doc).not.toMatch(/GDT_SLOT_/);
+  });
+
+  it('links every font of an allowed host', () => {
+    const fonts = Array.from({ length: 9 }, (_, i) => `https://fonts.googleapis.com/css2?family=F${i}`);
+    const doc = buildPreviewDocument(previewShell, { fontImports: [...fonts, 'https://unpkg.com/f.css'] });
+    for (const url of fonts) expect(doc).toContain(`href="${url}"`);
+    expect(doc).not.toContain('unpkg.com');
   });
 });

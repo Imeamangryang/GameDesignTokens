@@ -31,6 +31,26 @@ describe('assets in a custom screen', () => {
     expect(doc).not.toContain('evil.example');
   });
 
+  it('drops a style block with its content, and keeps the rest and every font', () => {
+    const fontImports = Array.from({ length: 9 }, (_, i) => `https://fonts.googleapis.com/css2?family=F${i}`);
+    const doc = buildCustomScreenSrcdoc({
+      ...ctx,
+      screen: {
+        ...ctx.screen,
+        spec: {
+          ...spec,
+          customHtml: '<!-- no <style> here --><p>앞</p><style media="all">.leak{}</style><p>뒤</p>',
+          customCss: '/* no @import here */ .kept{top:0;left:0}',
+          fontImports,
+        },
+      },
+    });
+    expect(doc).toContain('<p>앞</p><p>뒤</p>');
+    expect(doc).not.toContain('.leak');
+    expect(doc).toContain('.kept{top:0;left:0}');
+    for (const url of fontImports) expect(doc).toContain(`href="${url}"`);
+  });
+
   it('keeps the source signature, which the studio compares to decide on a reload', () => {
     const html = renderScreenStageHtml({ ...ctx, assetIds: new Set(['sword']) });
     expect(html).toContain(`data-screen-sig="${computeCustomScreenSourceSig(spec)}"`);

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -13,33 +13,52 @@ import type { UiStyleContract } from '@gdt/schema';
 const require = createRequire(import.meta.url);
 const aiBridge = require('../ai-bridge.cjs') as {
   buildScreenResult: (run: Record<string, unknown>) => { ok: boolean; screen: Record<string, unknown> };
-  DRAFT_SLOTS: Array<{
-    letter: 'A' | 'B' | 'C' | 'D';
-    idSuffix: string;
-    role: string;
-    criticMode: 'canonical' | 'preserve-variation';
-    angle: string;
-    keepRule: string;
-    divergeRules: string[];
-    layoutBlueprint: string;
-  }>;
   buildStyleContractPrompt: (
     payload: Record<string, unknown>,
     workspaceDir: string,
     cliId: string,
     resolvedImageRefs?: Array<Record<string, unknown>>
   ) => string;
-  buildSingleDraftPrompt: (
-    payload: Record<string, unknown>,
-    workspaceDir: string,
-    slot: unknown,
-    opts?: Record<string, unknown>
-  ) => string;
-  buildVisualCriticPrompt: (opts: Record<string, unknown>) => string;
   normalizeStyleContract: (raw: unknown) => UiStyleContract | null;
-  parseDelimitedDraftResponse: (rawText: string) => Record<string, unknown> | null;
-  parseCriticPatchResponse: (rawText: string) => { previewCss: string; previewHtml?: string } | null;
+  sanitizeDraftCss: (css: string) => string | undefined;
 };
+const draftPrompts = require('../draft-prompts.cjs') as {
+  DRAFT_SLOTS: { letter: string }[];
+  buildSingleDraftPrompt: (payload: Record<string, unknown>, slot: unknown, opts?: Record<string, unknown>) => string;
+  buildVisualCriticPrompt: (opts: Record<string, unknown>) => string;
+};
+
+describe('what is taken out of generated code', () => {
+  const FONT = 'https://fonts.googleapis.com/css2?family=A:wght@400;700&display=swap';
+  it.each([`@import url('${FONT}');`, `@import url(${FONT});`, `@import "${FONT}";`])(
+    'keeps the web font of a draft whole: %s',
+    (rule) => {
+      const css = `${rule}\n.a{color:red}`;
+      expect(aiBridge.sanitizeDraftCss(css)).toBe(css);
+    }
+  );
+
+  it('takes other imports out of a draft, and only those', () => {
+    const css = `/* no @import here */ .a{color:red} @import url("https://a.example/x;y.css"); .b{color:blue}`;
+    expect(aiBridge.sanitizeDraftCss(css)).toBe('/* no @import here */ .a{color:red}  .b{color:blue}');
+    expect(aiBridge.sanitizeDraftCss('@import "https://fonts.googleapis.com.a.example/x.css";')).toBe('');
+  });
+
+  it('does not hang on tags and imports that are never closed', () => {
+    const half = 7000;
+    const customHtml = `<p>a</p>${'<script>'.repeat(half)}${'</script '.repeat(half)}`;
+    const customCss = `.a{} ${'@import url(a '.repeat(half)}`;
+    const startedAt = performance.now();
+    const { screen } = aiBridge.buildScreenResult({
+      parsed: { screen: { customHtml, customCss } },
+      payload: { screenPlan: { id: 'title' } },
+      task: 'screen-mockup',
+    });
+    expect(screen.customHtml).toBe('<p>a</p>');
+    expect(screen.customCss).toBe('.a{}');
+    expect(performance.now() - startedAt).toBeLessThan(2000);
+  });
+});
 
 describe('Stage 01 UI visual grammar pipeline helpers (ai-bridge.cjs)', () => {
   it('normalizes UiStyleContract, clamps uiRegions, and preserves sanitized variationBriefs', () => {
@@ -149,21 +168,19 @@ describe('Stage 01 UI visual grammar pipeline helpers (ai-bridge.cjs)', () => {
     expect(step1).toContain('"variationBriefs"');
     expect(step1).toContain('4-WAY VARIATION MATRIX');
 
-    const slotA = aiBridge.DRAFT_SLOTS[0]!;
-    const slotB = aiBridge.DRAFT_SLOTS[1]!;
-    const slotD = aiBridge.DRAFT_SLOTS[3]!;
+    const slotA = draftPrompts.DRAFT_SLOTS[0]!;
+    const slotB = draftPrompts.DRAFT_SLOTS[1]!;
+    const slotD = draftPrompts.DRAFT_SLOTS[3]!;
 
-    const draftPromptA = aiBridge.buildSingleDraftPrompt(
+    const draftPromptA = draftPrompts.buildSingleDraftPrompt(
       { prompt: '캐주얼 2D RPG UI', round: 1 },
-      '.',
       slotA,
-      { cliId: 'codex', styleContract: contract, visualRefs: [] }
+      { styleContract: contract }
     );
-    const draftPromptD = aiBridge.buildSingleDraftPrompt(
+    const draftPromptD = draftPrompts.buildSingleDraftPrompt(
       { prompt: '캐주얼 2D RPG UI', round: 1 },
-      '.',
       slotD,
-      { cliId: 'codex', styleContract: contract, visualRefs: [] }
+      { styleContract: contract }
     );
 
     expect(draftPromptA).toContain('CANONICAL UI STYLE CONTRACT (OPTION A');
@@ -174,23 +191,17 @@ describe('Stage 01 UI visual grammar pipeline helpers (ai-bridge.cjs)', () => {
     expect(draftPromptD).toContain('Option B (경량 컴팩트 HUD)');
     expect(draftPromptD).not.toContain('"variationBriefs"');
 
-    const criticPromptA = aiBridge.buildVisualCriticPrompt({
-      cliId: 'codex',
+    const criticPromptA = draftPrompts.buildVisualCriticPrompt({
       slot: slotA,
       styleContract: contract,
-      visualRefs: [{ path: '/tmp/ref.png', label: 'UI Ref' }],
-      renderedPngPath: '/tmp/draft-a.png',
-      currentHtml: '<div>a</div>',
-      currentCss: '.a { color: #000; }',
+      visualRefs: [{ file: 'references/reference-1.png', label: 'UI Ref' }],
+      renderFile: 'render.png',
     });
-    const criticPromptB = aiBridge.buildVisualCriticPrompt({
-      cliId: 'codex',
+    const criticPromptB = draftPrompts.buildVisualCriticPrompt({
       slot: slotB,
       styleContract: contract,
-      visualRefs: [{ path: '/tmp/ref.png', label: 'UI Ref' }],
-      renderedPngPath: '/tmp/draft-b.png',
-      currentHtml: '<div>b</div>',
-      currentCss: '.b { color: #000; }',
+      visualRefs: [{ file: 'references/reference-1.png', label: 'UI Ref' }],
+      renderFile: 'render.png',
     });
 
     expect(criticPromptA).toContain('OPTION A CANONICAL FIDELITY');
@@ -199,72 +210,6 @@ describe('Stage 01 UI visual grammar pipeline helpers (ai-bridge.cjs)', () => {
     expect(criticPromptB).toContain('NEVER REVERT TO OPTION A / ORIGINAL REFERENCE');
     expect(criticPromptB).toContain("DO NOT REVERT OPTION B'S VARIATION BACK TO THIS");
     expect(criticPromptB).toContain('고대비 #eef2f7 슬림');
-  });
-
-  it('parses raw delimited <<<META>>>/<<<HTML>>>/<<<CSS>>>/<<<END>>> drafts and legacy JSON fallback', () => {
-    const rawDelimited = `<<<META>>>
-\`\`\`json
-{
-  "id": "r1-a",
-  "title": "A. 글로시 라운드 베벨",
-  "branchTag": "글로시 베벨",
-  "rationale": "다중 키라인과 광택 끊김을 구현한 시안입니다.",
-  "borrowedTraits": ["이중 키라인", "50% 글로스 브레이크"]
-}
-\`\`\`
-<<<HTML>>>
-<div class="board"><header class="hdr">타이틀 헤더</header><button class="btn-primary">확인</button></div>
-<<<CSS>>>
-.board { width: 640px; height: 400px; background: transparent; }
-.btn-primary { border: 2px solid #1a2f52; box-shadow: inset 0 2px 0 rgba(255,255,255,0.7), 0 3px 0 #184b8c; }
-<<<END>>>`;
-
-    const parsed = aiBridge.parseDelimitedDraftResponse(rawDelimited);
-    expect(parsed).not.toBeNull();
-    expect(parsed?.title).toBe('A. 글로시 라운드 베벨');
-    expect(String(parsed?.previewHtml)).toContain('class="btn-primary"');
-    expect(String(parsed?.previewCss)).toContain('box-shadow: inset 0 2px 0');
-
-    const legacyJson = JSON.stringify({
-      title: 'B. 레거시 JSON',
-      previewHtml: '<div class="legacy">ok</div>',
-      previewCss: '.legacy { color: #fff; }',
-    });
-    const parsedLegacy = aiBridge.parseDelimitedDraftResponse(legacyJson);
-    expect(parsedLegacy?.title).toBe('B. 레거시 JSON');
-    expect(parsedLegacy?.previewHtml).toBe('<div class="legacy">ok</div>');
-  });
-
-  it('parses Render-and-Compare critic CSS/HTML patches safely and rejects truncated CSS', () => {
-    const validCss = `.board { width: 640px; height: 400px; background: transparent; padding: 14px; }
-.panel { border: 2px solid #1b3154; border-radius: 14px; box-shadow: inset 0 2px 0 rgba(255,255,255,0.85), 0 4px 0 #162945; background: linear-gradient(180deg, #f9fcff 0%, #dbe9fb 100%); }`;
-
-    // CSS-only with comment-only HTML placeholder -> should NOT overwrite HTML
-    const cssOnlyRaw = `<<<CSS>>>
-${validCss}
-<<<HTML>>>
-<!-- OPTIONAL: emit complete updated HTML ONLY if needed -->
-<<<END>>>`;
-    const patch1 = aiBridge.parseCriticPatchResponse(cssOnlyRaw);
-    expect(patch1).not.toBeNull();
-    expect(patch1?.previewCss).toContain('box-shadow: inset 0 2px 0');
-    expect(patch1?.previewHtml).toBeUndefined();
-
-    // CSS + substantive HTML update -> both returned
-    const cssAndHtmlRaw = `<<<CSS>>>
-${validCss}
-<<<HTML>>>
-<div class="board"><section class="panel"><header class="hdr"><span>타이틀 헤더</span><button class="close">✕</button></header></section></div>
-<<<END>>>`;
-    const patch2 = aiBridge.parseCriticPatchResponse(cssAndHtmlRaw);
-    expect(patch2?.previewCss).toContain('.panel');
-    expect(patch2?.previewHtml).toContain('타이틀 헤더');
-
-    // Truncated CSS (<120 chars) -> rejected
-    const tooShort = `<<<CSS>>>
-.board { color: red; }
-<<<END>>>`;
-    expect(aiBridge.parseCriticPatchResponse(tooShort)).toBeNull();
   });
 
   it('persists UiStyleContract onto project.conceptStyleReference during materializeDraftSelectionToProject', () => {
@@ -305,6 +250,21 @@ describe('screen result of an AI run', () => {
 
   it('keeps what the AI did not return', () => {
     expect(result({})).toMatchObject(existingScreen);
+  });
+
+  it('stores a long screen whole, without its style and script blocks', () => {
+    const body = '<p>상점</p>'.repeat(12000);
+    const fontImports = Array.from({ length: 9 }, (_, i) => `https://fonts.googleapis.com/css2?family=F${i}`);
+    const screen = result({
+      customHtml: `<!-- no <style> here -->${body}<style>.a{color:red}</style><script>x()</script>`,
+      customCss: `/* no @import here */ .a{color:red;top:0}${'.b{}'.repeat(30000)}@import url("https://a.example/x;y");.c{}`,
+      customJs: '1;'.repeat(50000),
+      fontImports,
+    });
+    expect(screen.customHtml).toBe(`<!-- no  here -->${body}`);
+    expect(screen.customCss).toBe(`/* no @import here */ .a{color:red;top:0}${'.b{}'.repeat(30000)}.c{}`);
+    expect(screen.customJs).toHaveLength(100000);
+    expect(screen.fontImports).toEqual(fontImports);
   });
 
   it('hands over new tokens and the count of values outside tokens next to the screen', () => {
@@ -416,18 +376,19 @@ describe('concept drafts by the AI of the conversation', () => {
     rmSync(workspaceDir, { recursive: true, force: true });
   });
 
-  /** Takes what is in line, checks that every picture is there, and answers */
-  const answer = async (write: (piece: Piece, index: number) => string) => {
+  /** Takes what is in line, checks that every picture is there, and writes the files */
+  const answer = async (write: (piece: Piece, index: number) => Record<string, string>) => {
     const work = (await agent.next(5000)).work!;
     for (const [index, piece] of work.entries()) {
       for (const image of piece.images) {
         expect(existsSync(image)).toBe(true);
         expect(image.startsWith(workspaceDir)).toBe(true);
-        expect(piece.prompt).toContain(`filePath="${image}"`);
+        const isInFolder = image.startsWith(piece.dir);
+        const named = isInFolder ? relative(piece.dir, image).replace(/\\/g, '/') : image;
+        expect(piece.prompt).toContain(`filePath="${named}"`);
       }
-      expect(piece.prompt).toContain('answer.txt');
       expect(piece.prompt).not.toContain('Do NOT run any tools');
-      writeFileSync(join(piece.dir, 'answer.txt'), write(piece, index));
+      for (const [file, text] of Object.entries(write(piece, index))) writeFileSync(join(piece.dir, file), text);
     }
     for (const { id } of work) expect(agent.finish({ id, ok: true })).toBe(true);
     return work;
@@ -435,20 +396,25 @@ describe('concept drafts by the AI of the conversation', () => {
   const materialOf = (work: Piece[]) => work.map((piece) => [piece.stage, piece.images.map((path) => basename(path))]);
 
   it('goes through contract, crops, four drafts and four corrections', async () => {
-    const first = await answer(() => JSON.stringify(contract));
+    const first = await answer(() => ({ 'answer.txt': JSON.stringify(contract) }));
+    expect(first[0]!.prompt).toContain('answer.txt');
     expect(materialOf(first)).toEqual([['create', ['ref.png']]]);
 
     const drafts = await answer(
-      (_piece, i) =>
-        `<<<META>>>\n{"title":"시안 ${i}","pillars":{}}\n<<<HTML>>>\n<div class="panel">${i}</div>\n<<<CSS>>>\n${css('red')}<<<END>>>`
+      (_piece, i) => ({
+        'target/meta.json': JSON.stringify({ title: `시안 ${i}`, pillars: {} }),
+        'target/specimen.html': `<div class="panel">${i}</div>`,
+        'target/specimen.css': css('red'),
+      })
     );
-    expect(materialOf(drafts)).toEqual(Array(4).fill(['create', ['ui-crop-1.png']]));
+    expect(materialOf(drafts)).toEqual(Array(4).fill(['create', ['reference-1.png']]));
     expect(drafts.every((piece) => piece.prompt.includes('굵은 외곽선'))).toBe(true);
 
-    const reviews = await answer((_piece, i) => `<<<CSS>>>\n${css(`#00000${i}`)}<<<END>>>`);
-    expect(materialOf(reviews)).toEqual(
-      ['a', 'b', 'c', 'd'].map((slot) => ['review', ['ui-crop-1.png', `draft-r1-${slot}.png`]])
-    );
+    expect(drafts.every((piece) => !piece.prompt.includes('answer.txt'))).toBe(true);
+
+    const reviews = await answer((_piece, i) => ({ 'target/specimen.css': css(`#00000${i}`) }));
+    expect(materialOf(reviews)).toEqual(Array(4).fill(['review', ['reference-1.png', 'render.png']]));
+    expect(reviews.map((piece) => piece.dir)).toEqual(drafts.map((piece) => piece.dir));
 
     const result = await done;
     expect(result.ok).toBe(true);
@@ -459,7 +425,7 @@ describe('concept drafts by the AI of the conversation', () => {
   }, 30000);
 
   it('drops all four drafts when it is canceled', async () => {
-    await answer(() => JSON.stringify(contract));
+    await answer(() => ({ 'answer.txt': JSON.stringify(contract) }));
     expect((await agent.next(5000)).work).toHaveLength(4);
     expect(agent.cancel('job')).toBe(4);
     expect(await done).toMatchObject({ ok: false, canceled: true });
