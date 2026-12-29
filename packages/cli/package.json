@@ -1,0 +1,16 @@
+{
+  "name": "@gdt/cli",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "gdt": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@gdt/schema": "*",
+    "@gdt/core": "*",
+    "@gdt/handoff": "*"
+  }
+}

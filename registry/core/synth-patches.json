@@ -1,0 +1,254 @@
+{
+  "synth-tactical-digital": {
+    "id": "synth-tactical-digital",
+    "name": "Muted Tactical Switch",
+    "description": "Clean damped mechanical click transient + restrained low-mid triangle body.",
+    "transient": {
+      "enabled": true,
+      "filterType": "bandpass",
+      "cutoffHz": 1700,
+      "q": 1.4,
+      "gain": 0.28,
+      "durationMs": 10
+    },
+    "body": {
+      "waveform": "triangle",
+      "baseHz": 350,
+      "fmRatio": 2,
+      "fmIndex": 0.12,
+      "pitchStartMultiplier": 1.38,
+      "pitchSweepMs": 18,
+      "overtoneRatio": 2,
+      "overtoneGain": 0.08
+    },
+    "tail": {
+      "lowpassCutoffHz": 1950,
+      "resonanceQ": 0.85,
+      "delayMs": 22,
+      "delayFeedbackGain": 0.06
+    },
+    "adsr": {
+      "attackMs": 3,
+      "decayMs": 48,
+      "sustainLevel": 0.08,
+      "releaseMs": 55,
+      "masterGain": 0.6
+    }
+  },
+  "synth-crystal-harmonic": {
+    "id": "synth-crystal-harmonic",
+    "name": "Soft Glass & Ceramic",
+    "description": "Rounded sine-bell shimmer with gentle bloom attack and airy lowpass warmth.",
+    "transient": {
+      "enabled": true,
+      "filterType": "bandpass",
+      "cutoffHz": 1900,
+      "q": 1.2,
+      "gain": 0.18,
+      "durationMs": 12
+    },
+    "body": {
+      "waveform": "sine",
+      "baseHz": 410,
+      "fmRatio": 2,
+      "fmIndex": 0.16,
+      "pitchStartMultiplier": 1.18,
+      "pitchSweepMs": 20,
+      "overtoneRatio": 2,
+      "overtoneGain": 0.14
+    },
+    "tail": {
+      "lowpassCutoffHz": 2300,
+      "resonanceQ": 0.9,
+      "delayMs": 38,
+      "delayFeedbackGain": 0.12
+    },
+    "adsr": {
+      "attackMs": 7,
+      "decayMs": 85,
+      "sustainLevel": 0.12,
+      "releaseMs": 115,
+      "masterGain": 0.58
+    }
+  },
+  "synth-paper-stamp": {
+    "id": "synth-paper-stamp",
+    "name": "Craft Paper & Woodblock Stamp",
+    "description": "Warm lowpass parchment brush + muted marimba-like wooden body.",
+    "transient": {
+      "enabled": true,
+      "filterType": "bandpass",
+      "cutoffHz": 1050,
+      "q": 1,
+      "gain": 0.3,
+      "durationMs": 16
+    },
+    "body": {
+      "waveform": "sine",
+      "baseHz": 290,
+      "fmRatio": 1.5,
+      "fmIndex": 0.08,
+      "pitchStartMultiplier": 1.54,
+      "pitchSweepMs": 26,
+      "overtoneRatio": 2,
+      "overtoneGain": 0.07
+    },
+    "tail": {
+      "lowpassCutoffHz": 1480,
+      "resonanceQ": 0.9,
+      "delayMs": 20,
+      "delayFeedbackGain": 0.06
+    },
+    "adsr": {
+      "attackMs": 4,
+      "decayMs": 56,
+      "sustainLevel": 0.07,
+      "releaseMs": 58,
+      "masterGain": 0.66
+    }
+  },
+  "synth-iron-clang": {
+    "id": "synth-iron-clang",
+    "name": "Damped Iron & Relic Resonance",
+    "description": "Warm damped metallic body with lowpass-tamed chamber tail.",
+    "transient": {
+      "enabled": true,
+      "filterType": "bandpass",
+      "cutoffHz": 1400,
+      "q": 1.4,
+      "gain": 0.32,
+      "durationMs": 15
+    },
+    "body": {
+      "waveform": "triangle",
+      "baseHz": 270,
+      "fmRatio": 1.414,
+      "fmIndex": 0.24,
+      "pitchStartMultiplier": 1.26,
+      "pitchSweepMs": 28,
+      "overtoneRatio": 2,
+      "overtoneGain": 0.1
+    },
+    "tail": {
+      "lowpassCutoffHz": 1650,
+      "resonanceQ": 1,
+      "delayMs": 42,
+      "delayFeedbackGain": 0.12
+    },
+    "adsr": {
+      "attackMs": 4,
+      "decayMs": 92,
+      "sustainLevel": 0.12,
+      "releaseMs": 120,
+      "masterGain": 0.62
+    }
+  },
+  "synth-arcade-chip": {
+    "id": "synth-arcade-chip",
+    "name": "Warm Arcade Pop & Snap",
+    "description": "Lowpass-rounded playful pop built for tactile responsiveness without buzz.",
+    "transient": {
+      "enabled": true,
+      "filterType": "bandpass",
+      "cutoffHz": 1600,
+      "q": 1.2,
+      "gain": 0.24,
+      "durationMs": 9
+    },
+    "body": {
+      "waveform": "triangle",
+      "baseHz": 370,
+      "fmRatio": 2,
+      "fmIndex": 0.08,
+      "pitchStartMultiplier": 1.46,
+      "pitchSweepMs": 20,
+      "overtoneRatio": 1.5,
+      "overtoneGain": 0.1
+    },
+    "tail": {
+      "lowpassCutoffHz": 1850,
+      "resonanceQ": 0.85,
+      "delayMs": 24,
+      "delayFeedbackGain": 0.08
+    },
+    "adsr": {
+      "attackMs": 2.5,
+      "decayMs": 55,
+      "sustainLevel": 0.1,
+      "releaseMs": 65,
+      "masterGain": 0.58
+    }
+  },
+  "synth-jade-bell": {
+    "id": "synth-jade-bell",
+    "name": "Celestial Jade & Plucked Silk",
+    "description": "Pentatonic-friendly warm bell attack with organic resonant decay.",
+    "transient": {
+      "enabled": true,
+      "filterType": "bandpass",
+      "cutoffHz": 1450,
+      "q": 1.2,
+      "gain": 0.22,
+      "durationMs": 13
+    },
+    "body": {
+      "waveform": "sine",
+      "baseHz": 380,
+      "fmRatio": 2,
+      "fmIndex": 0.14,
+      "pitchStartMultiplier": 1.16,
+      "pitchSweepMs": 22,
+      "overtoneRatio": 2,
+      "overtoneGain": 0.11
+    },
+    "tail": {
+      "lowpassCutoffHz": 2050,
+      "resonanceQ": 0.9,
+      "delayMs": 36,
+      "delayFeedbackGain": 0.11
+    },
+    "adsr": {
+      "attackMs": 5.5,
+      "decayMs": 88,
+      "sustainLevel": 0.11,
+      "releaseMs": 115,
+      "masterGain": 0.6
+    }
+  },
+  "synth-chiptune-pulse": {
+    "id": "synth-chiptune-pulse",
+    "name": "Warm 8-Bit Soft Pulse",
+    "description": "Lowpass-rounded square pulse retaining retro charm without piercing buzz.",
+    "transient": {
+      "enabled": true,
+      "filterType": "bandpass",
+      "cutoffHz": 1500,
+      "q": 1.1,
+      "gain": 0.2,
+      "durationMs": 8
+    },
+    "body": {
+      "waveform": "square",
+      "baseHz": 370,
+      "fmRatio": 2,
+      "fmIndex": 0.04,
+      "pitchStartMultiplier": 1.44,
+      "pitchSweepMs": 16,
+      "overtoneRatio": 2,
+      "overtoneGain": 0.08
+    },
+    "tail": {
+      "lowpassCutoffHz": 1620,
+      "resonanceQ": 0.8,
+      "delayMs": 22,
+      "delayFeedbackGain": 0.07
+    },
+    "adsr": {
+      "attackMs": 2,
+      "decayMs": 48,
+      "sustainLevel": 0.1,
+      "releaseMs": 55,
+      "masterGain": 0.54
+    }
+  }
+}

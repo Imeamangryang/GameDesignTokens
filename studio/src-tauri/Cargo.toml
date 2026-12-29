@@ -1,0 +1,13 @@
+[package]
+name = "gdt-studio-desktop"
+version = "0.1.0"
+description = "Lightweight native desktop shell for Game Design Tokens Studio"
+edition = "2021"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

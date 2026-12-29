@@ -1,0 +1,691 @@
+/**
+ * @gdt/cli — Headless Agent-First & Developer CLI Engine (100% Usable Without GUI)
+ * Supports: list, recommend, compose, tweak, set-token, add-compound, add-screen, add-recipe,
+ *           scaffold, validate, audit, feedback, context, export, handoff, studio [--app]
+ */
+
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_REGISTRY,
+  GAME_UI_SCREEN_CATALOG,
+  auditTokenMaturity,
+  formatMaturityReport,
+  buildScreenFlowGraph,
+  composeDesignSystem,
+  createDefaultComposition,
+  createEmptyFeedbackDoc,
+  createEmptyRegistryOverlay,
+  formatFeedbackForAgent,
+  getPendingScreens,
+  getProjectPlannedScreens,
+  mergeRegistryOverlay,
+  normalizeScreenCategory,
+  recommendFromPrompt,
+  setFeedbackStatus,
+  submitAgentFeedbackReview,
+  syncProjectPlannedScreens,
+  validateCustomCompound,
+  validateCustomRecipe,
+  validateCustomScreen,
+  validateProject,
+} from '@gdt/core';
+import {
+  buildHandoffBundle,
+  exportTargetTokens,
+  generateCompactAgentContext,
+  type ExportTargetId,
+} from '@gdt/handoff';
+import type {
+  CompoundComponentDef,
+  FeedbackDocument,
+  FormFactorId,
+  GdtRegistry,
+  LocaleScriptId,
+  ProjectCompositionSpec,
+  RegistryOverlay,
+  ScreenSpec,
+  SituationRecipe,
+  TokenValue,
+} from '@gdt/schema';
+
+export interface CliRunOptions {
+  cwd?: string;
+  stdout?: (msg: string) => void;
+  stderr?: (msg: string) => void;
+}
+
+function parseFlags(args: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
+  const positional: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg.startsWith('--')) {
+      const eqIdx = arg.indexOf('=');
+      if (eqIdx > -1) {
+        flags[arg.slice(2, eqIdx)] = arg.slice(eqIdx + 1);
+      } else {
+        const next = args[i + 1];
+        if (next && !next.startsWith('--')) {
+          flags[arg.slice(2)] = next;
+          i++;
+        } else {
+          flags[arg.slice(2)] = true;
+        }
+      }
+    } else {
+      positional.push(arg);
+    }
+  }
+  return { positional, flags };
+}
+
+export function loadWorkspaceOverlay(cwd: string): RegistryOverlay {
+  const overlay = createEmptyRegistryOverlay();
+  const baseDir = resolve(cwd, 'gdt-workspace');
+  if (!existsSync(baseDir)) return overlay;
+
+  const loadKind = <T extends { id: string }>(subdir: string, bucket: Record<string, T>) => {
+    const dir = resolve(baseDir, subdir);
+    if (!existsSync(dir)) return;
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith('.json')) continue;
+      try {
+        const parsed = JSON.parse(readFileSync(resolve(dir, file), 'utf8')) as T;
+        if (parsed && typeof parsed.id === 'string') {
+          bucket[parsed.id] = parsed;
+        }
+      } catch {
+        // Ignore malformed file until explicitly validated
+      }
+    }
+  };
+
+  loadKind('compounds', overlay.compounds!);
+  loadKind('screens', overlay.screens!);
+  loadKind('recipes', overlay.recipes!);
+  return overlay;
+}
+
+export function loadMergedRegistry(cwd: string): GdtRegistry {
+  return mergeRegistryOverlay(DEFAULT_REGISTRY, loadWorkspaceOverlay(cwd));
+}
+
+export function saveWorkspaceCustomArtifact(
+  cwd: string,
+  kind: 'compounds' | 'screens' | 'recipes',
+  id: string,
+  payload: unknown
+): string {
+  const dir = resolve(cwd, 'gdt-workspace', kind);
+  mkdirSync(dir, { recursive: true });
+  const file = resolve(dir, `${id}.json`);
+  writeFileSync(file, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+  return file;
+}
+
+export function loadOrCreateProject(cwd: string): ProjectCompositionSpec {
+  const file = resolve(cwd, 'gdt.project.json');
+  if (existsSync(file)) {
+    return JSON.parse(readFileSync(file, 'utf8')) as ProjectCompositionSpec;
+  }
+  return createDefaultComposition('graphite', 'action-rpg', 'GameUIProject');
+}
+
+export function saveProject(cwd: string, spec: ProjectCompositionSpec): string {
+  const file = resolve(cwd, 'gdt.project.json');
+  writeFileSync(file, JSON.stringify(spec, null, 2) + '\n', 'utf8');
+  return file;
+}
+
+export function loadOrCreateFeedback(cwd: string, projectName: string): FeedbackDocument {
+  const file = resolve(cwd, 'ui-feedback.json');
+  if (existsSync(file)) {
+    return JSON.parse(readFileSync(file, 'utf8')) as FeedbackDocument;
+  }
+  return createEmptyFeedbackDoc(projectName);
+}
+
+export function saveFeedback(cwd: string, doc: FeedbackDocument): string {
+  const file = resolve(cwd, 'ui-feedback.json');
+  writeFileSync(file, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+  return file;
+}
+
+export async function runCli(argv: string[], opts: CliRunOptions = {}): Promise<number> {
+  const cwd = opts.cwd ?? process.cwd();
+  const out = opts.stdout ?? ((m: string) => console.log(m));
+  const err = opts.stderr ?? ((m: string) => console.error(m));
+
+  const { positional, flags } = parseFlags(argv);
+  const cmd = positional[0] ?? 'help';
+  const asJson = Boolean(flags.json);
+  const registry = loadMergedRegistry(cwd);
+
+  if (cmd === 'help' || flags.help) {
+    out(`Game Design Tokens CLI (gdt) — Agent-First & Dual-Surface Game UI Toolkit
+
+Usage:
+  gdt list [themes|blueprints|axes|recipes|screens|compounds|sounds|tokens] [--json]
+  gdt recommend "<natural language game prompt>" [--apply] [--json]
+  gdt compose [--theme <id>] [--blueprint <id>] [--name <project>] [--ergonomics <id>] [--script <id>]
+  gdt tweak [--sharpness <0..1>] [--ornament <0..1>] [--weight <0..1>] [--juice <0..1>] [--warmth <0..1>] [--palette <id>] [--frame <id>] [--audio <id>]
+  gdt set-token <tokenPath> '<jsonOrPrimitiveValue>' | gdt set-token --reset <tokenPath>
+  gdt add-compound <jsonFile> [--json]
+  gdt add-screen <jsonFile> [--select] [--json]
+  gdt add-recipe <jsonFile> [--json]
+  gdt scaffold [--screens <id1,id2,...>] [--json]
+  gdt validate [--registry] [--json]
+  gdt audit [--json]                     Token maturity audit (tiers, names, usage, behavior & overflow coverage)
+  gdt feedback [list|prompt|review|resolve|reopen] [--id <fbId>] [--summary "<fix note>"] [--note "<reopen reason>"] [--json]
+  gdt context
+  gdt export [--target web-css|unreal-cpp|godot-tres|unity-uss|all] [--out <dir>] [--json]   Token value reference files (not engine adapters)
+  gdt handoff [--out <dir>] [--json]     Handoff pack with the engine-neutral implementation guide (guide/)
+  gdt studio [--app] [--port 5177]`);
+    return 0;
+  }
+
+  if (cmd === 'list') {
+    const kind = positional[1] ?? 'themes';
+    const spec = loadOrCreateProject(cwd);
+    const ds = kind === 'tokens' ? composeDesignSystem(registry, spec) : null;
+    const map: Record<string, unknown> = {
+      themes: Object.values(registry.themes).map((t) => ({
+        id: t.id,
+        code: t.code,
+        name: t.name,
+        tagline: t.tagline,
+        genreFit: t.genreFit,
+      })),
+      blueprints: Object.values(registry.blueprints).map((b) => ({
+        id: b.id,
+        name: b.name,
+        ergonomics: b.recommendedErgonomics,
+        screens: b.recommendedScreens,
+      })),
+      axes: Object.values(registry.axes).map((a) => ({
+        id: a.id,
+        axis: a.axis,
+        name: a.name,
+        summary: a.summary,
+      })),
+      recipes: Object.values(registry.recipes).map((r) => ({
+        id: r.id,
+        domain: r.domain,
+        intensity: r.intensity,
+        name: r.name,
+        trackCount: r.tracks.length,
+      })),
+      screens: (() => {
+        const planned = getProjectPlannedScreens(spec, registry);
+        const rows = planned.map((p) => {
+          const authored = registry.screens[p.id];
+          return {
+            id: p.id,
+            status: authored ? 'ready' : 'pending',
+            catalogId: p.catalogId,
+            category: p.category,
+            layer: p.layer,
+            name: `${p.name} [${authored ? 'ready' : 'pending'}]`,
+            notes: p.notes ?? '',
+            acts: authored ? authored.acts.map((a) => a.id) : [],
+          };
+        });
+        return flags.pending ? rows.filter((r) => r.status === 'pending') : rows;
+      })(),
+      'screen-catalog': GAME_UI_SCREEN_CATALOG.map((c) => ({
+        id: c.id,
+        category: c.category,
+        layer: c.defaultLayer,
+        name: `${c.name} (${c.nameEn})`,
+        summary: c.summary,
+      })),
+      compounds: Object.values(registry.compounds).map((c) => ({
+        id: c.id,
+        exposedProps: c.exposedProps,
+        name: c.name,
+      })),
+      sounds: Object.values(registry.soundEvents).map((s) => ({
+        id: s.id,
+        tier: s.tier,
+        channel: s.channel,
+        name: s.name,
+      })),
+      tokens: ds
+        ? Object.entries(ds.tokens).map(([path, entry]) => ({
+            id: path,
+            type: entry.type,
+            name: ds.compiledColors[path]
+              ? `${ds.compiledColors[path].hex} (OKLCH L=${ds.compiledColors[path].oklch.l.toFixed(2)})`
+              : JSON.stringify(entry.resolvedValue),
+          }))
+        : [],
+    };
+
+    const items = (map[kind] ?? map.themes) as Array<Record<string, unknown>>;
+    if (asJson) {
+      out(JSON.stringify({ kind, count: items.length, items }, null, 2));
+    } else {
+      out(`[gdt] ${kind.toUpperCase()} (${items.length}):`);
+      for (const item of items) {
+        out(`  - ${String(item.id).padEnd(28)} | ${String(item.name ?? '')}`);
+      }
+    }
+    return 0;
+  }
+
+  if (cmd === 'recommend') {
+    const prompt = positional.slice(1).join(' ').trim() || String(flags.prompt ?? 'dark action rpg');
+    const recs = recommendFromPrompt(registry, prompt);
+    const top = recs[0]!;
+    if (flags.apply) {
+      const savedPath = saveProject(cwd, top.suggestedSpec);
+      if (!asJson) out(`[gdt] Applied top recommendation to ${savedPath}`);
+    }
+    if (asJson) {
+      out(JSON.stringify(recs.slice(0, 3), null, 2));
+    } else {
+      out(`[gdt] Top Style Recommendations for "${prompt}":`);
+      for (const r of recs.slice(0, 3)) {
+        out(`  • [${r.score}%] Theme: ${r.theme.id} (${r.theme.name}) × Blueprint: ${r.blueprint.id}`);
+        for (const why of r.rationale) out(`      ${why}`);
+      }
+    }
+    return 0;
+  }
+
+  if (cmd === 'compose') {
+    const themeId = typeof flags.theme === 'string' ? flags.theme : 'graphite';
+    const bpId = typeof flags.blueprint === 'string' ? flags.blueprint : 'action-rpg';
+    const name = typeof flags.name === 'string' ? flags.name : 'GameUIProject';
+    const spec = createDefaultComposition(themeId, bpId, name);
+    if (typeof flags.ergonomics === 'string') {
+      spec.ergonomicsProfile = flags.ergonomics as FormFactorId;
+    }
+    if (typeof flags.script === 'string') {
+      spec.localeScript = flags.script as LocaleScriptId;
+    }
+    const path = saveProject(cwd, spec);
+    const ds = composeDesignSystem(registry, spec);
+    if (asJson) {
+      out(JSON.stringify({ savedTo: path, spec, harmonyWarnings: ds.harmonyWarnings }, null, 2));
+    } else {
+      out(`[gdt] Composed '${spec.projectName}' (${spec.baseTheme} × ${spec.blueprintId}) -> ${path}`);
+      if (ds.harmonyWarnings.length > 0) {
+        for (const w of ds.harmonyWarnings) out(`  ⚠ ${w.reason}`);
+      }
+    }
+    return 0;
+  }
+
+  if (cmd === 'tweak') {
+    const spec = loadOrCreateProject(cwd);
+    const macroMap: Array<[string, keyof ProjectCompositionSpec['vibeMacros']]> = [
+      ['sharpness', 'sharpness'],
+      ['ornament', 'ornamentDensity'],
+      ['weight', 'motionWeight'],
+      ['juice', 'juiceIntensity'],
+      ['warmth', 'audioWarmth'],
+    ];
+    for (const [flagName, key] of macroMap) {
+      if (flags[flagName] !== undefined) {
+        spec.vibeMacros[key] = Math.max(0, Math.min(1, Number(flags[flagName])));
+      }
+    }
+    for (const ax of ['palette', 'frame', 'typography', 'motion', 'audio'] as const) {
+      if (spec.axes && typeof flags[ax] === 'string') {
+        spec.axes[ax] = flags[ax] as string;
+      }
+    }
+    const path = saveProject(cwd, spec);
+    const ds = composeDesignSystem(registry, spec);
+    if (asJson) {
+      out(JSON.stringify({ savedTo: path, vibeMacros: spec.vibeMacros, axes: spec.axes, harmonyWarnings: ds.harmonyWarnings }, null, 2));
+    } else {
+      out(`[gdt] Updated Vibe Macros & Axes -> ${path}`);
+      if (ds.harmonyWarnings.length > 0) {
+        for (const w of ds.harmonyWarnings) out(`  ⚠ ${w.reason} (${w.suggestion})`);
+      }
+    }
+    return 0;
+  }
+
+  if (cmd === 'set-token') {
+    const spec = loadOrCreateProject(cwd);
+    spec.tokenOverrides = spec.tokenOverrides ?? {};
+
+    if (flags.reset) {
+      const targetPath = typeof flags.reset === 'string' ? flags.reset : positional[1];
+      if (!targetPath) {
+        err('Missing token path for --reset');
+        return 1;
+      }
+      delete spec.tokenOverrides[targetPath];
+      const saved = saveProject(cwd, spec);
+      if (asJson) out(JSON.stringify({ reset: targetPath, savedTo: saved }, null, 2));
+      else out(`[gdt] Reset token override '${targetPath}' -> ${saved}`);
+      return 0;
+    }
+
+    const tokenPath = positional[1];
+    const rawVal = positional[2];
+    if (!tokenPath || rawVal === undefined) {
+      err(`Usage: gdt set-token <tokenPath> '<jsonValue>'`);
+      return 1;
+    }
+
+    let parsedVal: TokenValue;
+    try {
+      parsedVal = JSON.parse(rawVal) as TokenValue;
+    } catch {
+      const asNum = Number(rawVal);
+      parsedVal = (Number.isFinite(asNum) ? asNum : rawVal) as TokenValue;
+    }
+
+    spec.tokenOverrides[tokenPath] = parsedVal;
+    const report = validateProject(registry, spec);
+    const saved = saveProject(cwd, spec);
+    if (asJson) {
+      out(JSON.stringify({ tokenPath, value: parsedVal, valid: report.valid, report, savedTo: saved }, null, 2));
+    } else {
+      out(`[gdt] Overrode '${tokenPath}' -> ${saved} (Valid: ${report.valid ? 'PASS' : 'FAIL'})`);
+      for (const iss of report.issues) {
+        out(`  [${iss.severity.toUpperCase()}] (${iss.rule}) ${iss.path}: ${iss.message}`);
+      }
+    }
+    return report.valid ? 0 : 1;
+  }
+
+  if (cmd === 'add-compound' || cmd === 'add-screen' || cmd === 'add-recipe') {
+    const fileArg = positional[1];
+    if (!fileArg) {
+      err(`Missing JSON file path for '${cmd}'`);
+      return 1;
+    }
+    const absFile = resolve(cwd, fileArg);
+    if (!existsSync(absFile)) {
+      err(`File not found: ${absFile}`);
+      return 1;
+    }
+    const parsed = JSON.parse(readFileSync(absFile, 'utf8')) as Record<string, unknown>;
+    const spec = loadOrCreateProject(cwd);
+
+    if (cmd === 'add-compound') {
+      const compound = parsed as unknown as CompoundComponentDef;
+      const report = validateCustomCompound(registry, spec, compound);
+      if (!report.valid) {
+        if (asJson) out(JSON.stringify({ saved: false, report }, null, 2));
+        else {
+          err(`[gdt] Rejected custom compound '${compound.id}' (${report.errorCount} guardrail errors):`);
+          for (const iss of report.issues) err(`  • (${iss.rule}) ${iss.path}: ${iss.message}\n    Hint: ${iss.agentFixHint}`);
+        }
+        return 1;
+      }
+      const saved = saveWorkspaceCustomArtifact(cwd, 'compounds', compound.id, compound);
+      if (asJson) out(JSON.stringify({ saved: true, savedTo: saved, report }, null, 2));
+      else out(`[gdt] Registered custom compound '${compound.id}' -> ${saved}`);
+      return 0;
+    }
+
+    if (cmd === 'add-screen') {
+      const screen = parsed as unknown as ScreenSpec;
+      const report = validateCustomScreen(registry, spec, screen);
+      if (!report.valid) {
+        if (asJson) out(JSON.stringify({ saved: false, report }, null, 2));
+        else {
+          err(`[gdt] Rejected custom screen '${screen.id}' (${report.errorCount} guardrail errors):`);
+          for (const iss of report.issues) err(`  • (${iss.rule}) ${iss.path}: ${iss.message}\n    Hint: ${iss.agentFixHint}`);
+        }
+        return 1;
+      }
+      const saved = saveWorkspaceCustomArtifact(cwd, 'screens', screen.id, screen);
+      const planned = getProjectPlannedScreens(spec, registry);
+      const existing = planned.find((p) => p.id === screen.id);
+      if (flags.select || existing) {
+        const nextPlanned = existing
+          ? planned
+          : [
+              ...planned,
+              {
+                id: screen.id,
+                name: screen.name,
+                catalogId: 'custom',
+                category: normalizeScreenCategory(screen.category),
+                layer: screen.layer,
+              },
+            ];
+        syncProjectPlannedScreens(spec, nextPlanned);
+        saveProject(cwd, spec);
+      }
+      if (asJson) out(JSON.stringify({ saved: true, savedTo: saved, report }, null, 2));
+      else out(`[gdt] Registered custom screen '${screen.id}' -> ${saved}`);
+      return 0;
+    }
+
+    const recipe = parsed as unknown as SituationRecipe;
+    const report = validateCustomRecipe(registry, spec, recipe);
+    if (!report.valid) {
+      if (asJson) out(JSON.stringify({ saved: false, report }, null, 2));
+      else {
+        err(`[gdt] Rejected custom recipe '${recipe.id}' (${report.errorCount} guardrail errors):`);
+        for (const iss of report.issues) err(`  • (${iss.rule}) ${iss.path}: ${iss.message}\n    Hint: ${iss.agentFixHint}`);
+      }
+      return 1;
+    }
+    const saved = saveWorkspaceCustomArtifact(cwd, 'recipes', recipe.id, recipe);
+    if (asJson) out(JSON.stringify({ saved: true, savedTo: saved, report }, null, 2));
+    else out(`[gdt] Registered custom recipe '${recipe.id}' -> ${saved}`);
+    return 0;
+  }
+
+  if (cmd === 'scaffold') {
+    const spec = loadOrCreateProject(cwd);
+    if (typeof flags.screens === 'string') {
+      spec.selectedScreens = flags.screens
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => Boolean(registry.screens[s]));
+      saveProject(cwd, spec);
+    }
+    const plannedScreens = getProjectPlannedScreens(spec, registry);
+    const pendingScreens = getPendingScreens(spec, registry);
+    const flow = buildScreenFlowGraph(registry, spec.selectedScreens);
+    if (asJson) {
+      out(JSON.stringify({ plannedScreens, pendingScreens, flowGraph: flow }, null, 2));
+    } else {
+      out(`[gdt] Screens — Planned: ${plannedScreens.length}, Ready: ${flow.screens.length}, Pending: ${pendingScreens.length}`);
+      if (pendingScreens.length > 0) {
+        out(`  Pending (awaiting AI mockup authoring):`);
+        for (const p of pendingScreens) {
+          out(`    - ${p.id} | ${p.name} (${p.category}, ${p.layer})${p.notes ? ` — ${p.notes}` : ''}`);
+        }
+      }
+      for (const e of flow.edges) {
+        out(`  ${e.fromScreenId} --[${e.triggerLabel}]--> ${e.toScreenId} (${e.transitionRecipeId})`);
+      }
+    }
+    return 0;
+  }
+
+  if (cmd === 'validate') {
+    if (flags.registry) {
+      const results = Object.keys(DEFAULT_REGISTRY.themes).map((themeId) => {
+        const s = createDefaultComposition(themeId, 'action-rpg', `RegistryCheck_${themeId}`);
+        s.axes.domains = ['domain-rarity', 'domain-combat', 'domain-tactical', 'domain-rhythm'];
+        return { themeId, report: validateProject(DEFAULT_REGISTRY, s) };
+      });
+      const failed = results.filter((r) => !r.report.valid);
+      if (asJson) {
+        out(JSON.stringify({ valid: failed.length === 0, results }, null, 2));
+      } else {
+        for (const r of results) {
+          out(
+            `  ${r.report.valid ? '✓' : '✗'} Theme '${r.themeId}': ${r.report.errorCount} errors, ${r.report.warningCount} warnings (${r.report.stats.tokenCount} tokens)`
+          );
+        }
+      }
+      return failed.length === 0 ? 0 : 1;
+    }
+
+    const spec = loadOrCreateProject(cwd);
+    const report = validateProject(registry, spec);
+    if (asJson) {
+      out(JSON.stringify(report, null, 2));
+    } else {
+      out(
+        `[gdt] Validation ${report.valid ? 'PASSED' : 'FAILED'} — ${report.errorCount} errors, ${report.warningCount} warnings (${report.stats.tokenCount} tokens)`
+      );
+      for (const iss of report.issues) {
+        out(`  [${iss.severity.toUpperCase()}] (${iss.rule}) ${iss.path}: ${iss.message}`);
+        out(`    -> Hint: ${iss.agentFixHint}`);
+      }
+    }
+    return report.valid ? 0 : 1;
+  }
+
+  if (cmd === 'audit') {
+    const spec = loadOrCreateProject(cwd);
+    const report = auditTokenMaturity(registry, spec);
+    out(asJson ? JSON.stringify(report, null, 2) : formatMaturityReport(report));
+    return 0;
+  }
+
+  if (cmd === 'feedback') {
+    const sub = positional[1] ?? 'prompt';
+    const spec = loadOrCreateProject(cwd);
+    const doc = loadOrCreateFeedback(cwd, spec.projectName);
+
+    if (sub === 'list') {
+      out(JSON.stringify(doc, null, 2));
+      return 0;
+    }
+    if (sub === 'prompt') {
+      out(formatFeedbackForAgent(doc, 'open'));
+      return 0;
+    }
+    if (sub === 'review') {
+      const id = String(flags.id ?? positional[2] ?? '');
+      if (!id) {
+        err('Missing --id <feedbackItemId>');
+        return 1;
+      }
+      const summary = String(flags.summary ?? 'Applied token/recipe adjustment via CLI');
+      const ds = composeDesignSystem(registry, spec);
+      const item = submitAgentFeedbackReview(doc, id, ds, summary);
+      saveFeedback(cwd, doc);
+      out(`[gdt] Marked feedback '${item.id}' as needs_review (Before/After snapshot captured).`);
+      return 0;
+    }
+    if (sub === 'resolve') {
+      const id = String(flags.id ?? positional[2] ?? '');
+      if (!id) {
+        err('Missing --id <feedbackItemId>');
+        return 1;
+      }
+      const item = setFeedbackStatus(doc, id, 'resolved');
+      saveFeedback(cwd, doc);
+      out(`[gdt] Resolved feedback '${item.id}'.`);
+      return 0;
+    }
+    if (sub === 'reopen') {
+      const id = String(flags.id ?? positional[2] ?? '');
+      if (!id) {
+        err('Missing --id <feedbackItemId>');
+        return 1;
+      }
+      const note = typeof flags.note === 'string' ? flags.note : '추가 보정 요청';
+      const item = setFeedbackStatus(doc, id, 'open', note);
+      saveFeedback(cwd, doc);
+      out(`[gdt] Re-opened feedback '${item.id}' with note: ${note}`);
+      return 0;
+    }
+  }
+
+  if (cmd === 'context') {
+    const spec = loadOrCreateProject(cwd);
+    const fb = loadOrCreateFeedback(cwd, spec.projectName);
+    out(generateCompactAgentContext(registry, spec, fb));
+    return 0;
+  }
+
+  if (cmd === 'export') {
+    const spec = loadOrCreateProject(cwd);
+    const target = (typeof flags.target === 'string' ? flags.target : 'all') as ExportTargetId | 'all';
+    const hasCustomOut = typeof flags.out === 'string';
+    const outDir = resolve(cwd, hasCustomOut ? (flags.out as string) : 'design-handoff');
+    const files = exportTargetTokens(registry, spec, target);
+    const written: string[] = [];
+    for (const f of files) {
+      const subPath = hasCustomOut ? basename(f.relativePath) : f.relativePath;
+      const dest = resolve(outDir, subPath);
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, f.content, 'utf8');
+      written.push(subPath);
+    }
+    if (asJson) {
+      out(JSON.stringify({ target, outDir, files: written }, null, 2));
+    } else {
+      out(`[gdt] Exported ${files.length} token value reference file(s) -> ${outDir}`);
+      for (const f of files) out(`  • [${f.target}] ${hasCustomOut ? basename(f.relativePath) : f.relativePath}`);
+    }
+    return 0;
+  }
+
+  if (cmd === 'handoff') {
+    const spec = loadOrCreateProject(cwd);
+    const fb = loadOrCreateFeedback(cwd, spec.projectName);
+    const outDir = resolve(cwd, typeof flags.out === 'string' ? flags.out : 'design-handoff');
+    mkdirSync(outDir, { recursive: true });
+    const bundle = buildHandoffBundle(registry, spec, fb);
+    for (const [filename, content] of Object.entries(bundle.files)) {
+      const dest = resolve(outDir, filename);
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, content, 'utf8');
+    }
+    if (asJson) {
+      out(JSON.stringify({ outDir, manifest: bundle.manifest, files: Object.keys(bundle.files) }, null, 2));
+    } else {
+      out(`[gdt] Exported Handoff Pack with implementation guide (${Object.keys(bundle.files).length} files) -> ${outDir}`);
+      for (const name of Object.keys(bundle.files)) out(`  • ${name}`);
+    }
+    return 0;
+  }
+
+  if (cmd === 'studio') {
+    const cliDir = dirname(fileURLToPath(import.meta.url));
+    const repoRoot = resolve(cliDir, '../../..');
+    const openApp = Boolean(flags.app);
+
+    if (openApp) {
+      const electronLauncher = resolve(repoRoot, 'studio/electron/launch.mjs');
+      out(`[gdt] Launching standalone Game Design Tokens Desktop App (Electron)...`);
+      const appProc = spawn(process.execPath, [electronLauncher], {
+        cwd: repoRoot,
+        env: { ...process.env, GDT_WORKSPACE_DIR: cwd },
+        stdio: 'inherit',
+      });
+      return await new Promise<number>((res) => {
+        appProc.on('exit', (code) => res(code ?? 0));
+      });
+    }
+
+    const port = Number(flags.port ?? 5177);
+    const url = `http://127.0.0.1:${port}`;
+    out(`[gdt] Starting Game Design Tokens Web Studio on ${url}...`);
+    const viteBin = resolve(repoRoot, 'node_modules/vite/bin/vite.js');
+    const proc = spawn(
+      process.execPath,
+      [viteBin, '--config', 'studio/vite.config.ts', '--host', '127.0.0.1', '--port', String(port)],
+      { cwd: repoRoot, stdio: 'inherit' }
+    );
+
+    return await new Promise<number>((res) => {
+      proc.on('exit', (code) => res(code ?? 0));
+    });
+  }
+
+  err(`Unknown command '${cmd}'. Run 'gdt help' for usage.`);
+  return 1;
+}

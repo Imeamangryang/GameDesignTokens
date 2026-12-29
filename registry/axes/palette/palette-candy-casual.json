@@ -1,0 +1,189 @@
+{
+  "id": "palette-candy-casual",
+  "axis": "palette",
+  "name": "Jelly Pop Casual",
+  "summary": "Bright cloud-white surfaces with vibrant berry coral and sky mint accents for cheerful casual & party games.",
+  "tags": [
+    "pop",
+    "cozy",
+    "light"
+  ],
+  "affinityTags": [
+    "arcade",
+    "crafted"
+  ],
+  "conflictTags": [
+    "gothic",
+    "scifi"
+  ],
+  "suggestedCompanions": {
+    "frame": "frame-crafted-notch",
+    "typography": "typo-editorial-craft",
+    "audio": "audio-arcade-chip"
+  },
+  "tokens": {
+    "color": {
+      "surface": {
+        "canvas": {
+          "$type": "color",
+          "$value": {
+            "l": 0.92,
+            "c": 0.018,
+            "h": 230,
+            "alpha": 1
+          }
+        },
+        "panel": {
+          "$type": "color",
+          "$value": {
+            "l": 0.96,
+            "c": 0.012,
+            "h": 230,
+            "alpha": 0.97
+          }
+        },
+        "panelGlass": {
+          "$type": "color",
+          "$value": {
+            "l": 0.96,
+            "c": 0.012,
+            "h": 230,
+            "alpha": 0.88
+          }
+        },
+        "card": {
+          "$type": "color",
+          "$value": {
+            "l": 0.99,
+            "c": 0.006,
+            "h": 230,
+            "alpha": 0.99
+          }
+        },
+        "elevated": {
+          "$type": "color",
+          "$value": {
+            "l": 1,
+            "c": 0,
+            "h": 0,
+            "alpha": 1
+          }
+        },
+        "inset": {
+          "$type": "color",
+          "$value": {
+            "l": 0.89,
+            "c": 0.022,
+            "h": 235,
+            "alpha": 0.95
+          }
+        },
+        "hudBackplate": {
+          "$type": "color",
+          "$value": {
+            "l": 0.95,
+            "c": 0.014,
+            "h": 230,
+            "alpha": 0.91
+          }
+        }
+      },
+      "border": {
+        "subtle": {
+          "$type": "color",
+          "$value": {
+            "l": 0.72,
+            "c": 0.04,
+            "h": 245,
+            "alpha": 0.55
+          }
+        },
+        "default": {
+          "$type": "color",
+          "$value": {
+            "l": 0.54,
+            "c": 0.06,
+            "h": 250,
+            "alpha": 0.78
+          }
+        },
+        "focus": {
+          "$type": "color",
+          "$value": {
+            "l": 0.52,
+            "c": 0.21,
+            "h": 16,
+            "alpha": 1
+          }
+        }
+      },
+      "text": {
+        "primary": {
+          "$type": "color",
+          "$value": {
+            "l": 0.21,
+            "c": 0.035,
+            "h": 265,
+            "alpha": 1
+          }
+        },
+        "secondary": {
+          "$type": "color",
+          "$value": {
+            "l": 0.39,
+            "c": 0.035,
+            "h": 265,
+            "alpha": 1
+          }
+        },
+        "muted": {
+          "$type": "color",
+          "$value": {
+            "l": 0.51,
+            "c": 0.028,
+            "h": 260,
+            "alpha": 1
+          }
+        },
+        "onAccent": {
+          "$type": "color",
+          "$value": {
+            "l": 0.98,
+            "c": 0.008,
+            "h": 90,
+            "alpha": 1
+          }
+        },
+        "halo": {
+          "$type": "color",
+          "$value": {
+            "l": 0.97,
+            "c": 0.008,
+            "h": 230,
+            "alpha": 0.93
+          }
+        }
+      },
+      "accent": {
+        "primary": {
+          "$type": "color",
+          "$value": {
+            "l": 0.5,
+            "c": 0.2,
+            "h": 16,
+            "alpha": 1
+          }
+        },
+        "secondary": {
+          "$type": "color",
+          "$value": {
+            "l": 0.48,
+            "c": 0.15,
+            "h": 215,
+            "alpha": 1
+          }
+        }
+      }
+    }
+  }
+}

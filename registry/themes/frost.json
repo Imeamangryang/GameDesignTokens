@@ -1,0 +1,41 @@
+{
+  "id": "frost",
+  "code": "FRS-02",
+  "name": "Frost Aether",
+  "tagline": "Luminous Ice Glass, Specular Keylines & Crystal Harmonics",
+  "description": "Translucent architectural panels over living 3D worlds with automatic single-pass blur budgets, glacial cyan accents, and shimmering sine-bell audio cues.",
+  "tasteCoordinates": {
+    "softToSharp": -0.2,
+    "minimalToOrnate": -0.75,
+    "lightToWeighty": -0.35,
+    "brightToDark": 0.45
+  },
+  "tags": [
+    "glass",
+    "minimal",
+    "scifi",
+    "dark"
+  ],
+  "genreFit": [
+    "action-rpg",
+    "rhythm-arcade",
+    "tactical-srpg"
+  ],
+  "defaultAxes": {
+    "palette": "palette-frost",
+    "frame": "frame-glass-minimal",
+    "typography": "typo-clean-geometric",
+    "motion": "motion-silky-glass",
+    "audio": "audio-crystal-harmonic",
+    "domains": [
+      "domain-status"
+    ]
+  },
+  "defaultVibeMacros": {
+    "sharpness": 0.38,
+    "ornamentDensity": 0.2,
+    "motionWeight": 0.44,
+    "juiceIntensity": 0.48,
+    "audioWarmth": 0.35
+  }
+}

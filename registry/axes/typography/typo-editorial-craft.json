@@ -1,0 +1,40 @@
+{
+  "id": "typo-editorial-craft",
+  "axis": "typography",
+  "name": "Journal Humanist & Slab",
+  "summary": "Warmstorybook display headers with approachable humanist body copy.",
+  "tags": [
+    "crafted",
+    "cozy"
+  ],
+  "affinityTags": [
+    "light",
+    "fantasy"
+  ],
+  "conflictTags": [
+    "scifi"
+  ],
+  "tokens": {
+    "typography": {
+      "family": {
+        "display": {
+          "$type": "fontFamily",
+          "$value": [
+            "Trebuchet MS",
+            "Georgia",
+            "Pretendard",
+            "serif"
+          ]
+        },
+        "ui": {
+          "$type": "fontFamily",
+          "$value": [
+            "Pretendard",
+            "Segoe UI",
+            "sans-serif"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "id": "reward.reveal.epic",
+  "name": "Epic Relic / Card Reveal",
+  "domain": "loot-progression",
+  "description": "Anticipation card flip lift -> violet/gold sheen sweep, rising runes, and triad arpeggio.",
+  "intensity": 4,
+  "clockDomain": "unscaledUI",
+  "antiOverlapPolicy": "none",
+  "concurrency": {
+    "maxSimultaneous": 2,
+    "throttleWindowMs": 150,
+    "overflowMode": "stealOldest"
+  },
+  "defaultSeed": 301,
+  "tags": [
+    "domain.rarity.epic",
+    "juice.trauma.medium",
+    "reward.epic"
+  ],
+  "tracks": [
+    {
+      "id": "epic-flip-pose",
+      "label": "Card Anticipation Lift & Flip",
+      "kind": "pose",
+      "phase": "anticipation",
+      "startMs": 0,
+      "durationMs": 520,
+      "interp": "spring",
+      "easingToken": "{motion.spring.bouncy}",
+      "keyframes": [
+        {
+          "at": 0,
+          "y": 18,
+          "scaleX": 0.85,
+          "scaleY": 0.85,
+          "opacity": 0.4
+        },
+        {
+          "at": 0.35,
+          "y": -16,
+          "scaleX": 0.12,
+          "scaleY": 1.08,
+          "opacity": 1
+        },
+        {
+          "at": 0.72,
+          "y": -6,
+          "scaleX": 1.08,
+          "scaleY": 1.08,
+          "opacity": 1
+        },
+        {
+          "at": 1,
+          "y": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "epic-sheen",
+      "label": "Foil Sheen Sweep",
+      "kind": "surfaceFx",
+      "phase": "impact",
+      "startMs": 180,
+      "durationMs": 440,
+      "fxKind": "sheenSweep",
+      "colorToken": "{color.accent.primary}",
+      "peakIntensity": 0.88
+    },
+    {
+      "id": "epic-particles",
+      "label": "Rising Arcane Orbs",
+      "kind": "particle",
+      "phase": "followThrough",
+      "startMs": 190,
+      "durationMs": 680,
+      "shape": "orb",
+      "count": 18,
+      "colorToken": "{color.accent.primary}",
+      "secondaryColorToken": "{color.fx.goldGlow}",
+      "speedPxPerSec": [
+        70,
+        190
+      ],
+      "angleDegRange": [
+        -135,
+        -45
+      ],
+      "sizePxRange": [
+        4,
+        10
+      ],
+      "gravityPxPerSec2": -60,
+      "drag": 0.92
+    },
+    {
+      "id": "epic-sfx",
+      "label": "Epic Arpeggio Audio",
+      "kind": "synth",
+      "phase": "impact",
+      "startMs": 160,
+      "durationMs": 480,
+      "soundEventId": "reward.epic"
+    }
+  ]
+}

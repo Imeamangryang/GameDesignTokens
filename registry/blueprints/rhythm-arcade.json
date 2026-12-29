@@ -1,0 +1,47 @@
+{
+  "id": "rhythm-arcade",
+  "name": "Rhythm / High-Tempo Arcade",
+  "summary": "Sub-frame input feedback, kinetic skewed banners, unmistakable timing judgment silhouettes, and escalating combo pitch.",
+  "keywords": [
+    "rhythm",
+    "arcade",
+    "music",
+    "combo",
+    "score",
+    "리듬",
+    "아케이드",
+    "콤보",
+    "네온"
+  ],
+  "recommendedThemes": [
+    "cyber-chrome",
+    "pop-arcade",
+    "frost",
+    "candy-casual"
+  ],
+  "recommendedDomains": [
+    "domain-status"
+  ],
+  "recommendedErgonomics": "desktop-hd",
+  "recommendedScreens": [
+    "title-lobby",
+    "battle-hud",
+    "season-battlepass",
+    "victory-result",
+    "settings-system"
+  ],
+  "requiredRecipes": [
+    "ui.valueChange",
+    "ui.focusHover",
+    "ui.pressConfirm",
+    "ui.milestoneReveal"
+  ],
+  "designRules": [
+    "Fire judgment audio/visual impact at t=0ms with zero anticipation delay so timing calibration feels locked.",
+    "Give Marvelous/Perfect/Good/Miss distinct badge shapes and scale curves so peripheral vision reads accuracy without reading text."
+  ],
+  "antiPatterns": [
+    "Never apply camera shake strong enough to displace incoming note lanes.",
+    "Never delay input acknowledgement behind fade-in transitions."
+  ]
+}

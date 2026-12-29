@@ -1,0 +1,189 @@
+{
+  "id": "palette-ticket",
+  "axis": "palette",
+  "name": "Ticket Cotton & Stamp",
+  "summary": "Tactile warm cotton paper stock with espresso ink typography and vermilion stamp accents.",
+  "tags": [
+    "crafted",
+    "cozy",
+    "light"
+  ],
+  "affinityTags": [
+    "fantasy",
+    "pop"
+  ],
+  "conflictTags": [
+    "scifi",
+    "gothic"
+  ],
+  "suggestedCompanions": {
+    "frame": "frame-crafted-notch",
+    "typography": "typo-editorial-craft",
+    "audio": "audio-paper-stamp"
+  },
+  "tokens": {
+    "color": {
+      "surface": {
+        "canvas": {
+          "$type": "color",
+          "$value": {
+            "l": 0.88,
+            "c": 0.026,
+            "h": 82,
+            "alpha": 1
+          }
+        },
+        "panel": {
+          "$type": "color",
+          "$value": {
+            "l": 0.94,
+            "c": 0.022,
+            "h": 84,
+            "alpha": 0.97
+          }
+        },
+        "panelGlass": {
+          "$type": "color",
+          "$value": {
+            "l": 0.94,
+            "c": 0.022,
+            "h": 84,
+            "alpha": 0.86
+          }
+        },
+        "card": {
+          "$type": "color",
+          "$value": {
+            "l": 0.97,
+            "c": 0.016,
+            "h": 85,
+            "alpha": 0.99
+          }
+        },
+        "elevated": {
+          "$type": "color",
+          "$value": {
+            "l": 0.99,
+            "c": 0.01,
+            "h": 85,
+            "alpha": 1
+          }
+        },
+        "inset": {
+          "$type": "color",
+          "$value": {
+            "l": 0.86,
+            "c": 0.028,
+            "h": 80,
+            "alpha": 0.95
+          }
+        },
+        "hudBackplate": {
+          "$type": "color",
+          "$value": {
+            "l": 0.93,
+            "c": 0.022,
+            "h": 84,
+            "alpha": 0.9
+          }
+        }
+      },
+      "border": {
+        "subtle": {
+          "$type": "color",
+          "$value": {
+            "l": 0.68,
+            "c": 0.035,
+            "h": 72,
+            "alpha": 0.55
+          }
+        },
+        "default": {
+          "$type": "color",
+          "$value": {
+            "l": 0.48,
+            "c": 0.04,
+            "h": 65,
+            "alpha": 0.78
+          }
+        },
+        "focus": {
+          "$type": "color",
+          "$value": {
+            "l": 0.52,
+            "c": 0.19,
+            "h": 32,
+            "alpha": 1
+          }
+        }
+      },
+      "text": {
+        "primary": {
+          "$type": "color",
+          "$value": {
+            "l": 0.22,
+            "c": 0.03,
+            "h": 55,
+            "alpha": 1
+          }
+        },
+        "secondary": {
+          "$type": "color",
+          "$value": {
+            "l": 0.4,
+            "c": 0.032,
+            "h": 58,
+            "alpha": 1
+          }
+        },
+        "muted": {
+          "$type": "color",
+          "$value": {
+            "l": 0.52,
+            "c": 0.028,
+            "h": 62,
+            "alpha": 1
+          }
+        },
+        "onAccent": {
+          "$type": "color",
+          "$value": {
+            "l": 0.97,
+            "c": 0.01,
+            "h": 85,
+            "alpha": 1
+          }
+        },
+        "halo": {
+          "$type": "color",
+          "$value": {
+            "l": 0.96,
+            "c": 0.012,
+            "h": 84,
+            "alpha": 0.92
+          }
+        }
+      },
+      "accent": {
+        "primary": {
+          "$type": "color",
+          "$value": {
+            "l": 0.5,
+            "c": 0.19,
+            "h": 30,
+            "alpha": 1
+          }
+        },
+        "secondary": {
+          "$type": "color",
+          "$value": {
+            "l": 0.48,
+            "c": 0.12,
+            "h": 162,
+            "alpha": 1
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "id": "card.playSlam",
+  "name": "Deckbuilder Card Arc Lift & Table Slam",
+  "domain": "card-strategy",
+  "description": "High arc draw-back -> authoritative board slam + mana ring + card dust scatter.",
+  "intensity": 3,
+  "clockDomain": "unscaledUI",
+  "antiOverlapPolicy": "none",
+  "concurrency": {
+    "maxSimultaneous": 3,
+    "throttleWindowMs": 65,
+    "overflowMode": "stealOldest"
+  },
+  "defaultSeed": 401,
+  "tags": [
+    "motion.spring.bouncy",
+    "juice.trauma.light",
+    "card.slam"
+  ],
+  "tracks": [
+    {
+      "id": "card-arc-slam",
+      "label": "Arc Lift -> Table Slam Pose",
+      "kind": "pose",
+      "phase": "anticipation",
+      "startMs": 0,
+      "durationMs": 360,
+      "interp": "spring",
+      "easingToken": "{motion.spring.bouncy}",
+      "keyframes": [
+        {
+          "at": 0,
+          "y": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "rotateDeg": 0
+        },
+        {
+          "at": 0.35,
+          "y": -42,
+          "scaleX": 1.14,
+          "scaleY": 1.14,
+          "rotateDeg": -4
+        },
+        {
+          "at": 0.62,
+          "y": 6,
+          "scaleX": 0.95,
+          "scaleY": 0.93,
+          "rotateDeg": 1
+        },
+        {
+          "at": 1,
+          "y": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "rotateDeg": 0
+        }
+      ]
+    },
+    {
+      "id": "card-slam-ring",
+      "label": "Board Mana Shockwave",
+      "kind": "surfaceFx",
+      "phase": "impact",
+      "startMs": 195,
+      "durationMs": 260,
+      "fxKind": "shockwaveRing",
+      "colorToken": "{color.accent.primary}",
+      "peakIntensity": 0.76,
+      "radiusOrThicknessPx": 120
+    },
+    {
+      "id": "card-slam-sparks",
+      "label": "Table Dust & Mana Sparks",
+      "kind": "particle",
+      "phase": "followThrough",
+      "startMs": 195,
+      "durationMs": 380,
+      "shape": "orb",
+      "count": 14,
+      "colorToken": "{color.accent.primary}",
+      "speedPxPerSec": [
+        110,
+        260
+      ],
+      "angleDegRange": [
+        0,
+        360
+      ],
+      "sizePxRange": [
+        3,
+        8
+      ],
+      "gravityPxPerSec2": 80,
+      "drag": 0.86
+    },
+    {
+      "id": "card-slam-trauma",
+      "label": "Board Slam Shake",
+      "kind": "trauma",
+      "phase": "impact",
+      "startMs": 195,
+      "durationMs": 220,
+      "traumaToken": "{juice.trauma.light}",
+      "impulseAngleDeg": 90
+    },
+    {
+      "id": "card-slam-sfx",
+      "label": "Card Slam Audio",
+      "kind": "synth",
+      "phase": "impact",
+      "startMs": 190,
+      "durationMs": 200,
+      "soundEventId": "card.slam"
+    }
+  ]
+}

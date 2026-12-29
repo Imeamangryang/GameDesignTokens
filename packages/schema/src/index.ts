@@ -1,0 +1,40 @@
+export * from './tokens.js';
+export * from './audio.js';
+export * from './taste.js';
+export * from './recipes.js';
+export * from './screens.js';
+export * from './feedback.js';
+export * from './drafts.js';
+
+import type { AudioRulesSpec, SoundEventSpec, SynthPatchSpec } from './audio.js';
+import type { SituationRecipe } from './recipes.js';
+import type { CompoundComponentDef, ScreenSpec } from './screens.js';
+import type { AxisPreset, GenreBlueprint, ThemeArchetype } from './taste.js';
+import type { ErgonomicsProfile, ScriptTypographyProfile, TokenTree } from './tokens.js';
+
+/** Complete in-memory representation of the Game Design Tokens Registry */
+export interface GdtRegistry {
+  version: string;
+  coreTokens: TokenTree;
+  ergonomicsProfiles: Record<string, ErgonomicsProfile>;
+  scriptProfiles: Record<string, ScriptTypographyProfile>;
+  audioRules: AudioRulesSpec;
+  soundEvents: Record<string, SoundEventSpec>;
+  synthPatches: Record<string, SynthPatchSpec>;
+  axes: Record<string, AxisPreset>;
+  themes: Record<string, ThemeArchetype>;
+  blueprints: Record<string, GenreBlueprint>;
+  recipes: Record<string, SituationRecipe>;
+  compounds: Record<string, CompoundComponentDef>;
+  screens: Record<string, ScreenSpec>;
+}
+
+/** Workspace-level custom additions layered over the base GdtRegistry */
+export interface RegistryOverlay {
+  compounds?: Record<string, CompoundComponentDef>;
+  screens?: Record<string, ScreenSpec>;
+  recipes?: Record<string, SituationRecipe>;
+  themes?: Record<string, ThemeArchetype>;
+  axes?: Record<string, AxisPreset>;
+}
+

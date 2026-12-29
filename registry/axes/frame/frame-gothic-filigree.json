@@ -1,0 +1,120 @@
+{
+  "id": "frame-gothic-filigree",
+  "axis": "frame",
+  "name": "Cast Filigree & Double Inlay",
+  "summary": "Ornate double-line metal borders, corner filigree crests, and forged bevel depth.",
+  "tags": [
+    "fantasy",
+    "gothic",
+    "crafted"
+  ],
+  "affinityTags": [
+    "dark"
+  ],
+  "conflictTags": [
+    "minimal",
+    "scifi",
+    "pop"
+  ],
+  "suggestedCompanions": {
+    "palette": "palette-iron-gothic",
+    "motion": "motion-weighty-gothic"
+  },
+  "tokens": {
+    "shape": {
+      "panel": {
+        "$type": "game.shape",
+        "$value": {
+          "silhouette": "octagon",
+          "corners": [
+            10,
+            10,
+            10,
+            10
+          ]
+        }
+      },
+      "card": {
+        "$type": "game.shape",
+        "$value": {
+          "silhouette": "octagon",
+          "corners": [
+            8,
+            8,
+            8,
+            8
+          ]
+        }
+      },
+      "button": {
+        "$type": "game.shape",
+        "$value": {
+          "silhouette": "chamfer",
+          "corners": [
+            6,
+            6,
+            6,
+            6
+          ]
+        }
+      },
+      "badge": {
+        "$type": "game.shape",
+        "$value": {
+          "silhouette": "octagon",
+          "corners": [
+            6,
+            6,
+            6,
+            6
+          ]
+        }
+      }
+    },
+    "frame": {
+      "panel": {
+        "$type": "game.frame",
+        "$value": {
+          "strokeWidth": 2,
+          "insetOffset": 5,
+          "innerStrokeStyle": "double",
+          "innerStrokeOpacity": 0.5,
+          "ornamentKind": "filigree",
+          "ornamentSize": 16,
+          "bottomLipDepth": 5,
+          "dividerStyle": "ornateCrest"
+        }
+      },
+      "card": {
+        "$type": "game.frame",
+        "$value": {
+          "strokeWidth": 1.75,
+          "insetOffset": 4,
+          "innerStrokeStyle": "double",
+          "innerStrokeOpacity": 0.38,
+          "ornamentKind": "diamond",
+          "ornamentSize": 11,
+          "bottomLipDepth": 5,
+          "dividerStyle": "diamondRule"
+        }
+      }
+    },
+    "surface": {
+      "panel": {
+        "$type": "game.surface",
+        "$value": {
+          "fill": "{color.surface.panel}",
+          "pattern": {
+            "kind": "arcaneGrid",
+            "angleDeg": 45,
+            "spacingPx": 18,
+            "opacity": 0.06
+          },
+          "glassBlurPx": 4,
+          "fallbackFill": "{color.surface.panel}",
+          "sheenIntensity": 0.22
+        }
+      }
+    }
+  }
+}

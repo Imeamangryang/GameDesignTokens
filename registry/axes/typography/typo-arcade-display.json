@@ -1,0 +1,50 @@
+{
+  "id": "typo-arcade-display",
+  "axis": "typography",
+  "name": "Heavy Arcade Impact",
+  "summary": "Chunky ultra-bold headers built for combo callouts, card titles, and jackpot counters.",
+  "tags": [
+    "arcade",
+    "pop"
+  ],
+  "affinityTags": [
+    "high-contrast"
+  ],
+  "conflictTags": [
+    "minimal",
+    "gothic"
+  ],
+  "tokens": {
+    "typography": {
+      "family": {
+        "display": {
+          "$type": "fontFamily",
+          "$value": [
+            "Impact",
+            "Arial Black",
+            "Pretendard",
+            "sans-serif"
+          ]
+        },
+        "ui": {
+          "$type": "fontFamily",
+          "$value": [
+            "Pretendard",
+            "Segoe UI",
+            "sans-serif"
+          ]
+        }
+      },
+      "weight": {
+        "bold": {
+          "$type": "fontWeight",
+          "$value": 800
+        },
+        "black": {
+          "$type": "fontWeight",
+          "$value": 900
+        }
+      }
+    }
+  }
+}

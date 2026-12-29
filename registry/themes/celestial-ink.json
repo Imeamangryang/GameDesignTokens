@@ -1,0 +1,41 @@
+{
+  "id": "celestial-ink",
+  "code": "CEL-06",
+  "name": "Celestial Ink",
+  "tagline": "Sumi Charcoal, Lattice Octagons, Celadon Jade & Silk Bells",
+  "description": "Eastern mythic elegance combining octagonal lattice geometry, jade diamond dividers, constellation node lines, and serene pentatonic bell resonance.",
+  "tasteCoordinates": {
+    "softToSharp": 0.1,
+    "minimalToOrnate": 0.62,
+    "lightToWeighty": 0.3,
+    "brightToDark": 0.68
+  },
+  "tags": [
+    "eastern",
+    "fantasy",
+    "crafted",
+    "dark"
+  ],
+  "genreFit": [
+    "action-rpg",
+    "deckbuilding-roguelike",
+    "cozy-adventure"
+  ],
+  "defaultAxes": {
+    "palette": "palette-celestial-ink",
+    "frame": "frame-eastern-octagon",
+    "typography": "typo-classic-serif",
+    "motion": "motion-silky-glass",
+    "audio": "audio-jade-bell",
+    "domains": [
+      "domain-status"
+    ]
+  },
+  "defaultVibeMacros": {
+    "sharpness": 0.55,
+    "ornamentDensity": 0.68,
+    "motionWeight": 0.56,
+    "juiceIntensity": 0.58,
+    "audioWarmth": 0.72
+  }
+}

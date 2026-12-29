@@ -1,0 +1,127 @@
+{
+  "id": "prog.upgradeTension",
+  "name": "Blacksmith Relic Temper & Upgrade Strike",
+  "domain": "loot-progression",
+  "description": "260ms anvil hold-charge compression -> crisp hammer strike flash, forged ember sparks, gold deduction, and anvil clang.",
+  "intensity": 4,
+  "clockDomain": "hitstopAware",
+  "antiOverlapPolicy": "none",
+  "concurrency": {
+    "maxSimultaneous": 1,
+    "throttleWindowMs": 200,
+    "overflowMode": "stealOldest"
+  },
+  "defaultSeed": 309,
+  "tags": [
+    "motion.spring.heavy",
+    "juice.trauma.medium",
+    "prog.anvilStrike"
+  ],
+  "tracks": [
+    {
+      "id": "upg-charge-ring",
+      "label": "Anvil Heat Charge Ring",
+      "kind": "value",
+      "phase": "anticipation",
+      "startMs": 0,
+      "durationMs": 260,
+      "valueMode": "holdRing",
+      "fromValue": 0,
+      "toValue": 1,
+      "accentColorToken": "{color.accent.primary}"
+    },
+    {
+      "id": "upg-pose",
+      "label": "Compression -> Hammer Temper Bounce",
+      "kind": "pose",
+      "phase": "anticipation",
+      "startMs": 0,
+      "durationMs": 560,
+      "interp": "spring",
+      "easingToken": "{motion.spring.bouncy}",
+      "keyframes": [
+        {
+          "at": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "y": 0
+        },
+        {
+          "at": 0.44,
+          "scaleX": 0.92,
+          "scaleY": 0.88,
+          "y": 6
+        },
+        {
+          "at": 0.52,
+          "scaleX": 1.18,
+          "scaleY": 1.16,
+          "y": -12
+        },
+        {
+          "at": 1,
+          "scaleX": 1,
+          "scaleY": 1,
+          "y": 0
+        }
+      ]
+    },
+    {
+      "id": "upg-flash",
+      "label": "Tempered Steel Specular Flash",
+      "kind": "surfaceFx",
+      "phase": "impact",
+      "startMs": 260,
+      "durationMs": 220,
+      "fxKind": "flash",
+      "colorToken": "{color.fx.goldGlow}",
+      "peakIntensity": 0.82
+    },
+    {
+      "id": "upg-sparks",
+      "label": "Forged Anvil Ember Sparks",
+      "kind": "particle",
+      "phase": "followThrough",
+      "startMs": 260,
+      "durationMs": 580,
+      "shape": "spark",
+      "count": 24,
+      "colorToken": "{color.fx.goldGlow}",
+      "secondaryColorToken": "{color.fx.critFlare}",
+      "speedPxPerSec": [
+        180,
+        440
+      ],
+      "angleDegRange": [
+        -165,
+        -15
+      ],
+      "sizePxRange": [
+        3,
+        9
+      ],
+      "gravityPxPerSec2": 340,
+      "drag": 0.86
+    },
+    {
+      "id": "upg-trauma",
+      "label": "Anvil Hammer Impact Shake",
+      "kind": "trauma",
+      "phase": "impact",
+      "startMs": 260,
+      "durationMs": 320,
+      "traumaToken": "{juice.trauma.medium}",
+      "hitstopDurationMs": 36,
+      "impulseAngleDeg": 90
+    },
+    {
+      "id": "upg-sfx",
+      "label": "Anvil Temper Strike Audio",
+      "kind": "synth",
+      "phase": "anticipation",
+      "startMs": 110,
+      "durationMs": 540,
+      "soundEventId": "prog.anvilStrike"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "id": "world.areaDiscovered",
+  "name": "Region / Landmark Discovered Banner",
+  "domain": "narrative-world",
+  "description": "Atmospheric rule-line expansion, floating dust motes, and wide fifth interval resonance.",
+  "intensity": 4,
+  "clockDomain": "unscaledUI",
+  "antiOverlapPolicy": "none",
+  "concurrency": {
+    "maxSimultaneous": 1,
+    "throttleWindowMs": 600,
+    "overflowMode": "stealOldest"
+  },
+  "defaultSeed": 601,
+  "tags": [
+    "motion.duration.dramatic",
+    "color.accent.primary",
+    "world.areaDiscovered"
+  ],
+  "tracks": [
+    {
+      "id": "area-pose",
+      "label": "Horizon Title Glide & Expand",
+      "kind": "pose",
+      "phase": "impact",
+      "startMs": 0,
+      "durationMs": 760,
+      "interp": "bezier",
+      "easingToken": "{motion.easing.smooth}",
+      "keyframes": [
+        {
+          "at": 0,
+          "y": -12,
+          "scaleX": 0.94,
+          "scaleY": 0.94,
+          "opacity": 0
+        },
+        {
+          "at": 0.35,
+          "y": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1
+        },
+        {
+          "at": 1,
+          "y": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "area-sheen",
+      "label": "Divider Crest Horizon Sweep",
+      "kind": "surfaceFx",
+      "phase": "followThrough",
+      "startMs": 120,
+      "durationMs": 640,
+      "fxKind": "sheenSweep",
+      "colorToken": "{color.accent.primary}",
+      "peakIntensity": 0.68
+    },
+    {
+      "id": "area-motes",
+      "label": "Drifting Atmospheric Motes",
+      "kind": "particle",
+      "phase": "followThrough",
+      "startMs": 100,
+      "durationMs": 880,
+      "shape": "rune",
+      "count": 14,
+      "colorToken": "{color.accent.primary}",
+      "speedPxPerSec": [
+        30,
+        85
+      ],
+      "angleDegRange": [
+        -120,
+        -60
+      ],
+      "sizePxRange": [
+        4,
+        9
+      ],
+      "gravityPxPerSec2": -25,
+      "drag": 0.95
+    },
+    {
+      "id": "area-sfx",
+      "label": "Landmark Discovered Fifth Interval",
+      "kind": "synth",
+      "phase": "impact",
+      "startMs": 0,
+      "durationMs": 780,
+      "soundEventId": "world.areaDiscovered"
+    }
+  ]
+}

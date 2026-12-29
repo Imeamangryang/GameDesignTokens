@@ -1,0 +1,92 @@
+{
+  "id": "domain-rarity",
+  "axis": "domain",
+  "name": "5-Tier Loot & Card Rarity Pack",
+  "summary": "CVD-safe dual-encoded rarity tiers (Common -> Legendary) with monotonically rising lightness & distinct shapes.",
+  "tags": [],
+  "affinityTags": [],
+  "conflictTags": [],
+  "tokens": {
+    "domain": {
+      "rarity": {
+        "common": {
+          "$type": "semantic.dual",
+          "$value": {
+            "label": "Common",
+            "color": {
+              "l": 0.68,
+              "c": 0.02,
+              "h": 250,
+              "alpha": 1
+            },
+            "iconId": "rarity-dot",
+            "pattern": "solid",
+            "badgeShape": "circle"
+          }
+        },
+        "uncommon": {
+          "$type": "semantic.dual",
+          "$value": {
+            "label": "Uncommon",
+            "color": {
+              "l": 0.75,
+              "c": 0.16,
+              "h": 152,
+              "alpha": 1
+            },
+            "iconId": "rarity-chevron",
+            "pattern": "chevronUp",
+            "badgeShape": "triangle"
+          }
+        },
+        "rare": {
+          "$type": "semantic.dual",
+          "$value": {
+            "label": "Rare",
+            "color": {
+              "l": 0.72,
+              "c": 0.16,
+              "h": 235,
+              "alpha": 1
+            },
+            "iconId": "rarity-gem",
+            "pattern": "diagonalStripe",
+            "badgeShape": "diamond"
+          }
+        },
+        "epic": {
+          "$type": "semantic.dual",
+          "$value": {
+            "label": "Epic",
+            "color": {
+              "l": 0.68,
+              "c": 0.21,
+              "h": 308,
+              "alpha": 1,
+              "hdrMultiplier": 1.25
+            },
+            "iconId": "rarity-crest",
+            "pattern": "doubleRing",
+            "badgeShape": "hexagon"
+          }
+        },
+        "legendary": {
+          "$type": "semantic.dual",
+          "$value": {
+            "label": "Legendary",
+            "color": {
+              "l": 0.85,
+              "c": 0.18,
+              "h": 78,
+              "alpha": 1,
+              "hdrMultiplier": 1.45
+            },
+            "iconId": "rarity-crown",
+            "pattern": "pulseOutline",
+            "badgeShape": "star"
+          }
+        }
+      }
+    }
+  }
+}

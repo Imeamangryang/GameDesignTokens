@@ -1,0 +1,40 @@
+{
+  "id": "typo-clean-geometric",
+  "axis": "typography",
+  "name": "Luminous Geometric Sans",
+  "summary": "Balanced modern grotesque optimized for translucent HUDs and cross-locale clarity.",
+  "tags": [
+    "minimal",
+    "glass"
+  ],
+  "affinityTags": [
+    "scifi",
+    "tactical",
+    "cozy"
+  ],
+  "conflictTags": [],
+  "tokens": {
+    "typography": {
+      "family": {
+        "display": {
+          "$type": "fontFamily",
+          "$value": [
+            "Segoe UI Variable Display",
+            "Pretendard",
+            "Inter",
+            "sans-serif"
+          ]
+        },
+        "ui": {
+          "$type": "fontFamily",
+          "$value": [
+            "Pretendard",
+            "Inter",
+            "Segoe UI",
+            "sans-serif"
+          ]
+        }
+      }
+    }
+  }
+}

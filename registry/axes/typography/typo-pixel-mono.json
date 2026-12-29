@@ -1,0 +1,47 @@
+{
+  "id": "typo-pixel-mono",
+  "axis": "typography",
+  "name": "Crisp Arcade Grid Mono",
+  "summary": "Fixed-grid monospace display numerals paired with crisp UI sans for pixel-art and retro-modern hybrids.",
+  "tags": [
+    "pixel",
+    "arcade",
+    "tactical"
+  ],
+  "affinityTags": [
+    "high-contrast",
+    "dark"
+  ],
+  "conflictTags": [
+    "gothic"
+  ],
+  "suggestedCompanions": {
+    "frame": "frame-pixel-stepped",
+    "motion": "motion-stepped-retro"
+  },
+  "tokens": {
+    "typography": {
+      "family": {
+        "display": {
+          "$type": "fontFamily",
+          "$value": [
+            "Cascadia Mono",
+            "Consolas",
+            "Courier New",
+            "Pretendard",
+            "monospace"
+          ]
+        },
+        "ui": {
+          "$type": "fontFamily",
+          "$value": [
+            "Consolas",
+            "Pretendard",
+            "Segoe UI",
+            "monospace"
+          ]
+        }
+      }
+    }
+  }
+}

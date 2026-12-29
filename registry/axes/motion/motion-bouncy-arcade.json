@@ -1,0 +1,55 @@
+{
+  "id": "motion-bouncy-arcade",
+  "axis": "motion",
+  "name": "Elastic Arcade Juice",
+  "summary": "Energetic spring overshoot, punchy card slams, and expressive trauma shake.",
+  "tags": [
+    "arcade",
+    "pop"
+  ],
+  "affinityTags": [
+    "crafted"
+  ],
+  "conflictTags": [
+    "gothic",
+    "minimal"
+  ],
+  "tokens": {
+    "motion": {
+      "duration": {
+        "fast": {
+          "$type": "duration",
+          "$value": {
+            "value": 125,
+            "unit": "ms"
+          }
+        },
+        "normal": {
+          "$type": "duration",
+          "$value": {
+            "value": 220,
+            "unit": "ms"
+          }
+        }
+      },
+      "spring": {
+        "ui": {
+          "$type": "motion.spring",
+          "$value": {
+            "responseMs": 175,
+            "dampingRatio": 0.54,
+            "mass": 0.9
+          }
+        },
+        "bouncy": {
+          "$type": "motion.spring",
+          "$value": {
+            "responseMs": 215,
+            "dampingRatio": 0.46,
+            "mass": 0.9
+          }
+        }
+      }
+    }
+  }
+}

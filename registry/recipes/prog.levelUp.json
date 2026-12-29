@@ -1,0 +1,132 @@
+{
+  "id": "prog.levelUp",
+  "name": "Character / Mastery Level-Up Ascension",
+  "domain": "loot-progression",
+  "description": "XP gauge overflow flash -> golden ascension shockwave, rising star fountain, stat counter surge, and octave fanfare.",
+  "intensity": 5,
+  "clockDomain": "unscaledUI",
+  "antiOverlapPolicy": "none",
+  "concurrency": {
+    "maxSimultaneous": 1,
+    "throttleWindowMs": 450,
+    "overflowMode": "stealOldest"
+  },
+  "defaultSeed": 305,
+  "tags": [
+    "color.fx.goldGlow",
+    "juice.trauma.light",
+    "prog.levelUp"
+  ],
+  "tracks": [
+    {
+      "id": "lvl-pose",
+      "label": "Ascension Crest Surge",
+      "kind": "pose",
+      "phase": "impact",
+      "startMs": 0,
+      "durationMs": 560,
+      "interp": "spring",
+      "easingToken": "{motion.spring.bouncy}",
+      "keyframes": [
+        {
+          "at": 0,
+          "y": 12,
+          "scaleX": 0.9,
+          "scaleY": 0.9
+        },
+        {
+          "at": 0.35,
+          "y": -18,
+          "scaleX": 1.18,
+          "scaleY": 1.18
+        },
+        {
+          "at": 1,
+          "y": 0,
+          "scaleX": 1,
+          "scaleY": 1
+        }
+      ]
+    },
+    {
+      "id": "lvl-ring",
+      "label": "Radiant Ascension Ring",
+      "kind": "surfaceFx",
+      "phase": "impact",
+      "startMs": 40,
+      "durationMs": 540,
+      "fxKind": "shockwaveRing",
+      "colorToken": "{color.fx.goldGlow}",
+      "peakIntensity": 0.92,
+      "radiusOrThicknessPx": 190
+    },
+    {
+      "id": "lvl-sheen",
+      "label": "Golden Pillar Sheen",
+      "kind": "surfaceFx",
+      "phase": "followThrough",
+      "startMs": 80,
+      "durationMs": 520,
+      "fxKind": "sheenSweep",
+      "colorToken": "{color.fx.flashWhite}",
+      "peakIntensity": 0.8
+    },
+    {
+      "id": "lvl-stars",
+      "label": "Rising Mastery Stars",
+      "kind": "particle",
+      "phase": "followThrough",
+      "startMs": 50,
+      "durationMs": 820,
+      "shape": "orb",
+      "count": 28,
+      "colorToken": "{color.fx.goldGlow}",
+      "secondaryColorToken": "{color.accent.primary}",
+      "speedPxPerSec": [
+        120,
+        320
+      ],
+      "angleDegRange": [
+        -140,
+        -40
+      ],
+      "sizePxRange": [
+        4,
+        11
+      ],
+      "gravityPxPerSec2": -45,
+      "drag": 0.9
+    },
+    {
+      "id": "lvl-stat-roller",
+      "label": "Power Rating Count-Up",
+      "kind": "value",
+      "phase": "followThrough",
+      "startMs": 140,
+      "durationMs": 540,
+      "valueMode": "rollingCounter",
+      "fromValue": 1420,
+      "toValue": 1680,
+      "accentColorToken": "{color.fx.goldGlow}"
+    },
+    {
+      "id": "lvl-shake",
+      "label": "Celebratory Micro-Impulse",
+      "kind": "trauma",
+      "phase": "impact",
+      "startMs": 40,
+      "durationMs": 280,
+      "traumaToken": "{juice.trauma.light}",
+      "impulseAngleDeg": -90
+    },
+    {
+      "id": "lvl-sfx",
+      "label": "Ascension Octave Fanfare",
+      "kind": "synth",
+      "phase": "impact",
+      "startMs": 0,
+      "durationMs": 780,
+      "soundEventId": "prog.levelUp"
+    }
+  ]
+}

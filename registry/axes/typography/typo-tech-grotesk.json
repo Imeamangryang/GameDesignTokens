@@ -1,0 +1,43 @@
+{
+  "id": "typo-tech-grotesk",
+  "axis": "typography",
+  "name": "Condensed Tactical Grotesk",
+  "summary": "High-impact geometric display numerals paired with crisp UI sans.",
+  "tags": [
+    "tactical",
+    "scifi"
+  ],
+  "affinityTags": [
+    "minimal",
+    "high-contrast"
+  ],
+  "conflictTags": [
+    "cozy",
+    "gothic"
+  ],
+  "tokens": {
+    "typography": {
+      "family": {
+        "display": {
+          "$type": "fontFamily",
+          "$value": [
+            "Bahnschrift",
+            "Rajdhani",
+            "Pretendard",
+            "Segoe UI",
+            "sans-serif"
+          ]
+        },
+        "ui": {
+          "$type": "fontFamily",
+          "$value": [
+            "Pretendard",
+            "Segoe UI",
+            "Inter",
+            "sans-serif"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "id": "boomer-shooter",
+  "name": "Fast Arena / Tactical & Survival Shooter",
+  "summary": "Radial weapon wheels, edge-anchored vitals, directional damage pulses, and ultrawide 16:9 HUD clamping.",
+  "keywords": [
+    "shooter",
+    "fps",
+    "arena",
+    "weapon",
+    "radial",
+    "survival",
+    "슈터",
+    "총",
+    "아레나",
+    "생존",
+    "익스트랙션"
+  ],
+  "recommendedThemes": [
+    "graphite",
+    "survival-industrial",
+    "cyber-chrome",
+    "pop-arcade"
+  ],
+  "recommendedDomains": [
+    "domain-status"
+  ],
+  "recommendedErgonomics": "ultrawide-21x9",
+  "recommendedScreens": [
+    "title-lobby",
+    "party-formation",
+    "battle-hud",
+    "boss-raid-hud",
+    "inventory-equipment",
+    "season-battlepass",
+    "victory-result",
+    "settings-system"
+  ],
+  "requiredRecipes": [
+    "ui.pressConfirm",
+    "ui.impactConfirm",
+    "ui.reject",
+    "ui.alertBanner"
+  ],
+  "designRules": [
+    "Clamp HUD vitals to a 16:9 central safe zone on 21:9/32:9 monitors so players never turn their head to check HP/ammo.",
+    "Use RadialWheel with innerDeadzonePx >= 48px for instant muscle-memory weapon switching."
+  ],
+  "antiPatterns": [
+    "Never open full-screen modal pause menus just to swap combat loadouts mid-fight."
+  ]
+}
