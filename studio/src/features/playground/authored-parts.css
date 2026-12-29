@@ -1,0 +1,20 @@
+/* Parts made from the confirmed draft, on the same neutral backdrop their author checked them against */
+.lab-canvas.authored-parts-canvas {
+  background: #5b5f66;
+  padding: 0;
+  overflow: hidden;
+}
+
+.authored-parts-frame {
+  display: block;
+  width: 100%;
+  max-width: 1200px;
+  height: 100%;
+  margin: 0 auto;
+  border: 0;
+}
+
+.authored-parts-title {
+  font-size: 13px;
+  color: var(--st-ink);
+}

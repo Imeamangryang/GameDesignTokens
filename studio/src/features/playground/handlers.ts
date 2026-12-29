@@ -13,8 +13,9 @@ import type {
   StaggerCurveKind,
 } from '@gdt/schema';
 import type { StudioContext } from '../../app/context.js';
+import { bindPartDemos } from './part-demos-handlers.js';
 import type { LabInputModality, LabMotionScheme, LabMotionTier } from './state.js';
-import { renderLabPopoverContent } from './view.js';
+import { createTokenPanelController } from './token-panel-handlers.js';
 
 const TAB_NOTES: Record<string, string> = {
   catA: '카테고리 A · 활성 항목 12건 (연속 클릭 시 즉시 방향 선회)',
@@ -23,6 +24,7 @@ const TAB_NOTES: Record<string, string> = {
 };
 
 export function bindPlaygroundEvents({ root, state, playSfx, render, showToast }: StudioContext): void {
+  const tokenPanel = createTokenPanelController({ root, state, render });
   const repeatTimestamps: number[] = [];
   let activeHoldRaf = 0;
   let activeHoldBtn: HTMLElement | null = null;
@@ -96,28 +98,6 @@ export function bindPlaygroundEvents({ root, state, playSfx, render, showToast }
             domain: 'effects',
           });
     return { spSpatial, spEffects };
-  }
-
-  function syncPopover(shell: HTMLElement | null): void {
-    if (!shell) return;
-    const popover = shell.querySelector<HTMLElement>('.lab-token-popover');
-    if (!popover) return;
-
-    shell.querySelectorAll<HTMLElement>('[data-lab-inspect]').forEach((el) => {
-      el.classList.toggle('is-inspected', el.dataset.labInspect === state.pg.selectedId);
-    });
-    shell.querySelectorAll<HTMLElement>('[data-lab-category]').forEach((el) => {
-      el.classList.toggle('active', el.dataset.labCategory === state.pg.selectedId);
-    });
-
-    if (!state.pg.selectedId) {
-      popover.hidden = true;
-      popover.innerHTML = '';
-      return;
-    }
-
-    popover.innerHTML = renderLabPopoverContent(state.ds, state.pg.selectedId);
-    popover.hidden = false;
   }
 
   function moveFocusRingToSlot(stage: HTMLElement, slot: HTMLElement, animate: boolean): void {
@@ -808,7 +788,8 @@ export function bindPlaygroundEvents({ root, state, playSfx, render, showToast }
           slot.animate(
             [
               { opacity: 0, transform: `translateY(${y.toFixed(1)}px) scale(${sc.toFixed(3)})` },
-              { opacity: slot.classList.contains('locked') ? 0.42 : 1, transform: 'translateY(0px) scale(1)' },
+              // 불투명도는 적지 않아야 잠긴 칸이 부품 스타일의 값으로 끝난다
+              { transform: 'translateY(0px) scale(1)' },
             ],
             { duration: dur, delay, easing: ease, fill: 'both' }
           );
@@ -886,23 +867,7 @@ export function bindPlaygroundEvents({ root, state, playSfx, render, showToast }
       m.closest('[data-lab-dropdown]')?.querySelector('[data-dropdown-toggle]')?.setAttribute('aria-expanded', 'false');
     });
 
-    // Close floating token popover
-    if (target.closest('[data-lab-close-inspector]')) {
-      state.pg.selectedId = '';
-      syncPopover(shell);
-      return;
-    }
-
-    // Jump pills
-    const catBtn = target.closest<HTMLButtonElement>('[data-lab-category]');
-    if (catBtn && catBtn.dataset.labCategory) {
-      const id = catBtn.dataset.labCategory;
-      shell.querySelector<HTMLElement>(`#lab-sec-${id}`)?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      });
-      return;
-    }
+    if (tokenPanel.handleClick(target, shell)) return;
 
     // Interactive demo controls inside showcase
     const toggleBtn = target.closest<HTMLButtonElement>('[data-lab-toggle]');
@@ -938,7 +903,7 @@ export function bindPlaygroundEvents({ root, state, playSfx, render, showToast }
     // Lateral Peer Tab Transition with Rapid-Click Retargeting
     const tabBtn = target.closest<HTMLButtonElement>('[data-lab-tab]');
     if (tabBtn && tabBtn.dataset.labTab) {
-      const group = tabBtn.closest('[data-lab-inspect]');
+      const group = tabBtn.closest('[data-lab-section]');
       group?.querySelectorAll<HTMLButtonElement>('[data-lab-tab]').forEach((t) => {
         t.setAttribute('aria-pressed', String(t === tabBtn));
       });
@@ -974,36 +939,9 @@ export function bindPlaygroundEvents({ root, state, playSfx, render, showToast }
       }
       playSfx('ui.tabSwitch', false);
     }
-
-    // Ignore clicks inside popover or token editor drawer
-    if (target.closest('.lab-token-popover') || target.closest('.gdt-token-drawer')) {
-      return;
-    }
-
-    // Click on a showcase group -> show floating token popover
-    const inspectGroup = target.closest<HTMLElement>('[data-lab-inspect]');
-    if (inspectGroup?.dataset.labInspect) {
-      const nextId = inspectGroup.dataset.labInspect;
-      if (state.pg.selectedId !== nextId) {
-        state.pg.selectedId = nextId;
-        syncPopover(shell);
-      }
-      return;
-    }
-
-    // Clicking empty canvas closes the popover
-    if (state.pg.selectedId && target.closest('.lab-canvas')) {
-      state.pg.selectedId = '';
-      syncPopover(shell);
-    }
   });
 
-  root.addEventListener('input', (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement) || !target.dataset.labRange) return;
-    const out = target.closest('.g-field')?.querySelector<HTMLElement>('[data-lab-range-out]');
-    if (out) out.textContent = `${target.value}%`;
-  });
+  bindPartDemos({ root, playSfx });
 
   root.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
@@ -1014,8 +952,6 @@ export function bindPlaygroundEvents({ root, state, playSfx, render, showToast }
       closeLiveModal(shell, false);
       return;
     }
-    if (state.editingTokenPath || !state.pg.selectedId) return;
-    state.pg.selectedId = '';
-    syncPopover(shell);
+    tokenPanel.handleEscape(shell);
   });
 }

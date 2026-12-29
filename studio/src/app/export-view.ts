@@ -51,7 +51,7 @@ export function renderExportModalDialogHtml(opts: {
 
   return `
     <div class="gdt-modal-backdrop" data-close-export="1">
-      <div class="gdt-export-dialog" onclick="event.stopPropagation()">
+      <div class="gdt-export-dialog">
         <header class="gdt-export-head">
           <h2>내보내기</h2>
           <button type="button" class="gdt-icon-btn" data-close-export="1">${icon('close', 16)}</button>

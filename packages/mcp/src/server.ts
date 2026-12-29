@@ -8,7 +8,7 @@
  * Requires ZERO API keys.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -20,19 +20,22 @@ import {
   createDefaultComposition,
   createEmptyDraftSession,
   createEmptyFeedbackDoc,
-  createEmptyRegistryOverlay,
   formatFeedbackForAgent,
   formatMaturityReport,
   getPendingScreens,
   getProjectPlannedScreens,
+  keepScreenTokens,
   materializeDraftSelectionToProject,
   mergeRegistryOverlay,
   normalizeScreenCategory,
   pillarsToDesignTaste,
   recommendFromPrompt,
+  resetTokenOverrides,
   resolveMixedDraftPillars,
   resolveScreenState,
   setFeedbackStatus,
+  setScreenPlan,
+  setTokenOverride,
   submitAgentFeedbackReview,
   syncProjectPlannedScreens,
   validateCustomCompound,
@@ -41,7 +44,6 @@ import {
   validateProject,
 } from '@gdt/core';
 import {
-  buildHandoffBundle,
   exportTargetTokens,
   generateCompactAgentContext,
   type ExportTargetId,
@@ -58,12 +60,19 @@ import {
   type FeedbackDocument,
   type GdtRegistry,
   type ProjectCompositionSpec,
-  type RegistryOverlay,
   type ScreenSpec,
   type SituationRecipe,
-  type TokenValue,
   type VibeMacros,
 } from '@gdt/schema';
+import {
+  loadWorkspaceOverlay,
+  readScreens,
+  refreshScreens,
+  saveScreen,
+  withRawValueWarnings,
+  withScreenProblems,
+  writeHandoffFiles,
+} from '@gdt/workspace';
 
 export interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -92,13 +101,13 @@ const MCP_TOOLS = [
   {
     name: 'submit_concept_drafts',
     description:
-      'Writes 1-4 structurally distinct 5-Pillar abbreviated ConceptDraft options into gdt-workspace/draft-session.json so Game Design Tokens Studio immediately hot-reloads Stage 01 cards.',
+      'Writes every given 5-Pillar abbreviated ConceptDraft into gdt-workspace/draft-session.json so Game Design Tokens Studio immediately hot-reloads Stage 01 cards.',
     inputSchema: {
       type: 'object',
       properties: {
         drafts: {
           type: 'array',
-          description: 'Array of 1-4 ConceptDraft objects (id, title, branchTag, rationale, borrowedTraits, pillars: { color, typography, shape, surface, spacing })',
+          description: 'ConceptDraft objects (id, title, branchTag, rationale, borrowedTraits, pillars: { color, typography, shape, surface, spacing })',
           items: { type: 'object' },
         },
         prompt: { type: 'string', description: 'Optional updated concept prompt text' },
@@ -193,18 +202,18 @@ const MCP_TOOLS = [
   {
     name: 'get_recipe',
     description:
-      'Retrieves a deterministic multi-track SituationRecipe (pose, surfaceFx, particles, flight, lagGauge, trauma^2 shake, procedural synth) or lists all available recipes.',
+      'Retrieves a deterministic multi-track SituationRecipe (pose, surfaceFx, particles, flight, lagGauge, trauma^2 shake, procedural synth) or lists all available recipes. `usage` says when to use it and when not to. Tracks with clipToken/durationToken take their time from the theme; their durationMs is only a fallback.',
     inputSchema: {
       type: 'object',
       properties: {
-        recipeId: { type: 'string', description: 'Optional specific recipe ID (e.g., ui.pressConfirm, ui.modalOpen, ui.impactConfirm)' },
+        recipeId: { type: 'string', description: 'Optional specific recipe ID (e.g., ui.pressConfirm, ui.modalClose, ui.listEnter, flow.saveProgress)' },
       },
     },
   },
   {
     name: 'scaffold_screens',
     description:
-      'Returns the project planned screens, pending screens awaiting AI mockup authoring, ready ScreenFlowGraph, and optional resolved ScreenSpec (plus optional Game UI Database catalog listing).',
+      'Returns the project planned screens, pending screens awaiting AI mockup authoring (author each as ./screens/<id>.html), ready ScreenFlowGraph, and optional resolved ScreenSpec (plus optional Game UI Database catalog listing).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -217,7 +226,7 @@ const MCP_TOOLS = [
   {
     name: 'upsert_custom_artifact',
     description:
-      'Validates and persists a custom genre-specific CompoundComponentDef, ScreenSpec, or SituationRecipe into ./gdt-workspace/ (with live Studio SSE hot-reload). Rejects hardcoded hex/px/ms literals with actionable agentFixHint.',
+      'Validates and persists a custom genre-specific CompoundComponentDef, ScreenSpec, or SituationRecipe (with live Studio SSE hot-reload). A screen with customHtml is written to ./screens/<id>.html, the readable file it is edited in (one built only from nodes stays JSON); with file access, edit that file directly and call validate_project instead of sending the whole spec again. Compounds and recipes go to ./gdt-workspace/. Rejects hardcoded hex/px/ms literals with actionable agentFixHint.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -231,7 +240,7 @@ const MCP_TOOLS = [
   {
     name: 'validate_project',
     description:
-      'Runs the Guardrail Validator (zero hardcoded literals, OKLCH contrast, 4-mode CVD dual-encoding, sensory hierarchy, ergonomics floors, focus graph, overflow policies, token tier direction & names, screen behavior contracts).',
+      'Runs the Guardrail Validator (zero hardcoded literals, OKLCH contrast, 4-mode CVD dual-encoding, sensory hierarchy, ergonomics floors, focus graph, overflow policies, token tier direction & names, screen behavior contracts) and reports screens/*.html files that cannot be read.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -251,11 +260,11 @@ const MCP_TOOLS = [
   {
     name: 'manage_feedback',
     description:
-      'Reads open Spatiotemporal Feedback items from ui-feedback.json, submits an AI Agent fix as needs_review (capturing Before/After snapshots for human replay), resolves, or reopens items.',
+      'Reads open Spatiotemporal Feedback items from ui-feedback.json, submits an AI Agent fix as needs_review (capturing Before/After snapshots for human replay), or reopens items. Only the user resolves items, in the studio.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['prompt', 'list', 'submit_review', 'resolve', 'reopen'] },
+        action: { type: 'string', enum: ['prompt', 'list', 'submit_review', 'reopen'] },
         itemId: { type: 'string' },
         summary: { type: 'string' },
         note: { type: 'string' },
@@ -280,7 +289,7 @@ const MCP_TOOLS = [
   {
     name: 'get_handoff_context',
     description:
-      'Generates the progressive-disclosure AGENT_HANDOFF.md briefing and optionally writes the full handoff bundle (engine-neutral implementation guide under guide/, resolved tokens, flow graph, recipes, token value reference files) to ./design-handoff/.',
+      'Generates the progressive-disclosure AGENT_HANDOFF.md briefing and optionally writes the full handoff bundle (engine-neutral implementation guide under guide/ with the assets the screens use, resolved tokens, flow graph, recipes, token value reference files) to ./design-handoff/.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -290,32 +299,8 @@ const MCP_TOOLS = [
   },
 ];
 
-function loadOverlay(cwd: string): RegistryOverlay {
-  const overlay = createEmptyRegistryOverlay();
-  const baseDir = resolve(cwd, 'gdt-workspace');
-  if (!existsSync(baseDir)) return overlay;
-
-  const loadDir = <T extends { id: string }>(sub: string, map: Record<string, T>) => {
-    const d = resolve(baseDir, sub);
-    if (!existsSync(d)) return;
-    for (const f of readdirSync(d)) {
-      if (!f.endsWith('.json')) continue;
-      try {
-        const obj = JSON.parse(readFileSync(resolve(d, f), 'utf8')) as T;
-        if (obj && typeof obj.id === 'string') map[obj.id] = obj;
-      } catch {
-        // Ignore invalid JSON files
-      }
-    }
-  };
-  loadDir('compounds', overlay.compounds!);
-  loadDir('screens', overlay.screens!);
-  loadDir('recipes', overlay.recipes!);
-  return overlay;
-}
-
 function loadMergedRegistry(cwd: string): GdtRegistry {
-  return mergeRegistryOverlay(DEFAULT_REGISTRY, loadOverlay(cwd));
+  return mergeRegistryOverlay(DEFAULT_REGISTRY, loadWorkspaceOverlay(cwd));
 }
 
 function loadProject(cwd: string): ProjectCompositionSpec {
@@ -324,8 +309,17 @@ function loadProject(cwd: string): ProjectCompositionSpec {
   return createDefaultComposition('graphite', 'action-rpg', 'GameUIProject');
 }
 
-function saveProject(cwd: string, spec: ProjectCompositionSpec): void {
+/** Saves the project and brings the token block of every screen file up to date with it. The result is spread into the reply. */
+function saveProject(cwd: string, spec: ProjectCompositionSpec): { screenProblems?: string[] } {
   writeFileSync(resolve(cwd, 'gdt.project.json'), JSON.stringify(spec, null, 2) + '\n', 'utf8');
+  let screenProblems: string[];
+  try {
+    screenProblems = refreshScreens(cwd).problems.map((p) => `[${p.severity}] ${p.file}: ${p.message}`);
+  } catch (error) {
+    // The project is saved even when its tokens cannot be composed; the validation in the reply explains why.
+    screenProblems = [`[error] 화면 파일을 갱신하지 못했습니다. ${String(error)}`];
+  }
+  return screenProblems.length > 0 ? { screenProblems } : {};
 }
 
 function loadFeedback(cwd: string, projectName: string): FeedbackDocument {
@@ -469,11 +463,11 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
       if (name === 'submit_concept_drafts') {
         const rawDrafts = Array.isArray(args.drafts) ? (args.drafts as ConceptDraft[]) : [];
         if (rawDrafts.length === 0) {
-          return textReply({ saved: false, error: 'drafts array must contain 1-4 ConceptDraft objects.' });
+          return textReply({ saved: false, error: 'drafts array must contain at least one ConceptDraft object.' });
         }
         const session = loadDraftSession(cwd);
         const nextRound = (session.round || 0) + 1;
-        const normalizedDrafts: ConceptDraft[] = rawDrafts.slice(0, 4).map((d, idx) => ({
+        const normalizedDrafts: ConceptDraft[] = rawDrafts.map((d, idx) => ({
           ...d,
           id: typeof d.id === 'string' && d.id.trim() ? d.id.trim() : `mcp-r${nextRound}-${idx + 1}`,
           title: typeof d.title === 'string' && d.title.trim() ? d.title.trim() : `시안 ${idx + 1}`,
@@ -528,7 +522,7 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
 
         let nextProject: ProjectCompositionSpec;
         if (args.pillars && typeof args.pillars === 'object') {
-          const { baseTheme, axes, ...rest } = baseProject;
+          const { baseTheme, axes, authoredDesign, ...rest } = baseProject;
           nextProject = {
             ...rest,
             taste: pillarsToDesignTaste(args.pillars as DraftPillars, baseProject.taste),
@@ -546,14 +540,12 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
           nextProject = materializeDraftSelectionToProject(baseProject, session.drafts, selectionOverride);
         }
 
+        nextProject = keepScreenTokens(registry, baseProject, nextProject);
         if (args.tokenOverrides && typeof args.tokenOverrides === 'object') {
-          nextProject.tokenOverrides = {
-            ...(nextProject.tokenOverrides ?? {}),
-            ...(args.tokenOverrides as Record<string, TokenValue>),
-          };
+          for (const [path, value] of Object.entries(args.tokenOverrides)) setTokenOverride(nextProject, path, value);
         }
 
-        saveProject(cwd, nextProject);
+        const refresh = saveProject(cwd, nextProject);
 
         session.pillarSelection = selectionOverride;
         session.aiStatus = {
@@ -570,18 +562,12 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
         const report = validateProject(registry, nextProject);
         if (args.writeBundle !== false) {
           const fb = loadFeedback(cwd, nextProject.projectName);
-          const outDir = resolve(cwd, 'design-handoff');
-          mkdirSync(outDir, { recursive: true });
-          const bundle = buildHandoffBundle(registry, nextProject, fb);
-          for (const [fName, content] of Object.entries(bundle.files)) {
-            const dest = resolve(outDir, fName);
-            mkdirSync(dirname(dest), { recursive: true });
-            writeFileSync(dest, content, 'utf8');
-          }
+          writeHandoffFiles(cwd, resolve(cwd, 'design-handoff'), registry, nextProject, fb);
         }
 
         return textReply({
           saved: true,
+          ...refresh,
           projectName: nextProject.projectName,
           valid: report.valid,
           errorCount: report.errorCount,
@@ -611,13 +597,15 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
         if (args.vibeMacros && typeof args.vibeMacros === 'object') {
           spec.vibeMacros = { ...spec.vibeMacros, ...(args.vibeMacros as Partial<VibeMacros>) };
         }
+        if (args.axes && (spec.taste || !spec.axes)) throw new Error('Use materialize_draft_tokens or set_token_override for a taste project.');
         if (spec.axes && args.axes && typeof args.axes === 'object') {
           spec.axes = { ...spec.axes, ...(args.axes as Partial<typeof spec.axes>) };
         }
-        saveProject(cwd, spec);
+        const refresh = saveProject(cwd, spec);
         const ds = composeDesignSystem(registry, spec);
         return textReply({
           saved: true,
+          ...refresh,
           spec,
           harmonyWarnings: ds.harmonyWarnings,
         });
@@ -627,16 +615,20 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
         const spec = loadProject(cwd);
         const tokenPath = String(args.tokenPath ?? '');
         spec.tokenOverrides = spec.tokenOverrides ?? {};
+        let kept = false;
         if (args.reset) {
-          delete spec.tokenOverrides[tokenPath];
+          // Only this project defines such a token, so it has no default to go back to
+          kept = resetTokenOverrides(registry, spec, tokenPath).length === 0 && tokenPath in spec.tokenOverrides;
         } else if (args.value !== undefined) {
-          spec.tokenOverrides[tokenPath] = args.value as TokenValue;
+          setTokenOverride(spec, tokenPath, args.value);
         }
-        saveProject(cwd, spec);
+        const refresh = saveProject(cwd, spec);
         const report = validateProject(registry, spec);
         return textReply({
           saved: true,
+          ...refresh,
           tokenPath,
+          ...(kept ? { kept } : {}),
           valid: report.valid,
           errorCount: report.errorCount,
           issues: report.issues,
@@ -662,7 +654,7 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
       if (name === 'scaffold_screens') {
         const spec = loadProject(cwd);
         if (Array.isArray(args.selectedScreens)) {
-          spec.selectedScreens = (args.selectedScreens as string[]).filter((s) => Boolean(registry.screens[s]));
+          setScreenPlan(spec, registry, args.selectedScreens as string[]);
           saveProject(cwd, spec);
         }
         const plannedScreens = getProjectPlannedScreens(spec, registry);
@@ -706,9 +698,8 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
           const screen = artifact as unknown as ScreenSpec;
           const report = validateCustomScreen(registry, projectSpec, screen);
           if (!report.valid) return textReply({ saved: false, report });
-          const dest = resolve(cwd, 'gdt-workspace/screens', `${screen.id}.json`);
-          mkdirSync(dirname(dest), { recursive: true });
-          writeFileSync(dest, JSON.stringify(screen, null, 2) + '\n', 'utf8');
+          if (!existsSync(resolve(cwd, 'gdt.project.json'))) saveProject(cwd, projectSpec);
+          const { path: dest } = saveScreen(cwd, screen);
           const planned = getProjectPlannedScreens(projectSpec, registry);
           const existing = planned.find((p) => p.id === screen.id);
           if (args.selectScreen || existing) {
@@ -745,7 +736,13 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
 
       if (name === 'validate_project') {
         const spec = loadProject(cwd);
-        return textReply(validateProject(registry, spec));
+        return textReply(
+          withRawValueWarnings(
+            withScreenProblems(validateProject(registry, spec), readScreens(cwd).problems),
+            registry,
+            spec
+          )
+        );
       }
 
       if (name === 'audit_token_maturity') {
@@ -769,11 +766,6 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
             String(args.summary ?? 'Updated tokens via MCP'),
             Array.isArray(args.modifiedPaths) ? (args.modifiedPaths as string[]) : []
           );
-          saveFeedback(cwd, doc);
-          return textReply(item);
-        }
-        if (action === 'resolve') {
-          const item = setFeedbackStatus(doc, String(args.itemId ?? ''), 'resolved');
           saveFeedback(cwd, doc);
           return textReply(item);
         }
@@ -808,14 +800,7 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
         const spec = loadProject(cwd);
         const fb = loadFeedback(cwd, spec.projectName);
         if (args.writeBundle) {
-          const outDir = resolve(cwd, 'design-handoff');
-          mkdirSync(outDir, { recursive: true });
-          const bundle = buildHandoffBundle(registry, spec, fb);
-          for (const [fName, content] of Object.entries(bundle.files)) {
-            const dest = resolve(outDir, fName);
-            mkdirSync(dirname(dest), { recursive: true });
-            writeFileSync(dest, content, 'utf8');
-          }
+          writeHandoffFiles(cwd, resolve(cwd, 'design-handoff'), registry, spec, fb);
         }
         return textReply(generateCompactAgentContext(registry, spec, fb));
       }
@@ -844,8 +829,7 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
 const isDirectEntry =
   process.argv[1] &&
   (process.argv[1].endsWith('server.js') ||
-    process.argv[1].endsWith('server.ts') ||
-    process.argv[1].endsWith('gdt-mcp.cjs'));
+    process.argv[1].endsWith('server.ts'));
 
 if (isDirectEntry) {
   let buffer = '';

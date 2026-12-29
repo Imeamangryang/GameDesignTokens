@@ -318,12 +318,19 @@ function getDraftLetter(draft: ConceptDraft, index: number): string {
   return m ? m[1]! : String.fromCharCode(65 + (index % 26));
 }
 
+function renderConfirmButton(isBusy: boolean): string {
+  return `<button type="button" class="gdt-btn primary lg gdt-confirm-draft" data-confirm-draft="1" ${isBusy ? 'disabled' : ''}>
+    이 시안으로 확정 ${icon('chevronRight', 14)}
+  </button>`;
+}
+
 function renderDraftCard(
   draft: ConceptDraft,
   _index: number,
   registry: GdtRegistry,
   project: ProjectCompositionSpec,
-  session: ConceptDraftSession
+  session: ConceptDraftSession,
+  isBusy: boolean
 ): string {
   const ds = composeDesignSystem(registry, draftToProjectSpec(project, draft));
   const isPinned = session.pinnedDraftIds.includes(draft.id);
@@ -369,13 +376,11 @@ function renderDraftCard(
           >
             ${icon('eye', 12)} 크게
           </button>
-          <button
-            type="button"
-            class="gdt-mini-btn ${isSelected ? 'is-selected' : ''}"
-            data-draft-select-all="${escapeHtml(draft.id)}"
-          >
-            ${isSelected ? `${icon('check', 12)} 선택됨` : '선택'}
-          </button>
+          ${
+            isSelected
+              ? renderConfirmButton(isBusy)
+              : `<button type="button" class="gdt-btn lg" data-draft-select-all="${escapeHtml(draft.id)}">선택</button>`
+          }
         </div>
       </header>
 
@@ -453,8 +458,8 @@ function renderChatThreadHtml(opts: {
       <div class="gdt-chat-msg is-ai">
         <div class="chat-avatar">AI</div>
         <div class="chat-bubble">
-          <strong>Round 1 · 시안 4종을 준비했어요</strong>
-          <p>${escapeHtml(aiLabel)} 기준으로 컨셉에 맞는 4가지 분기를 만들었습니다. 오른쪽에서 마음에 드는 시안을 고르거나, 아래 채팅으로 수정 방향을 알려주세요.</p>
+          <strong>Round 1 · 시안을 준비했어요</strong>
+          <p>${escapeHtml(aiLabel)} 기준으로 컨셉에 맞는 시안을 만들었습니다. 오른쪽에서 마음에 드는 시안을 고르거나, 아래 채팅으로 수정 방향을 알려주세요.</p>
         </div>
       </div>
     `);
@@ -474,7 +479,7 @@ function renderChatThreadHtml(opts: {
         <div class="chat-avatar">AI</div>
         <div class="chat-bubble">
           <strong>Round ${fb.round} · 요청을 반영했어요</strong>
-          <p>피드백을 반영해 오른쪽 4종 시안을 업데이트했습니다.</p>
+          <p>피드백을 반영해 오른쪽 시안을 업데이트했습니다.</p>
         </div>
       </div>
     `);
@@ -635,11 +640,6 @@ export function renderConceptStudioHtml(opts: {
         ? '외부 AI'
         : '바로 체험 모드';
 
-  const materializeCtaLabel =
-    aiMode === 'cli' && activeCli
-      ? `${friendlyAiLabel}로 02 토큰 구체화`
-      : '02 디자인 토큰으로 확정';
-
   const composerValue = hasDrafts ? feedbackInput : session.prompt;
   const composerPlaceholder = hasDrafts
     ? '색감, 형태, 여백, 분위기 등 수정 방향 입력... (Enter)'
@@ -729,7 +729,7 @@ export function renderConceptStudioHtml(opts: {
             class="gdt-btn xs ${showMixedPreview ? 'active-toggle' : ''}"
             data-toggle-mixed-preview="1"
           >
-            ${icon('eye', 12)} ${showMixedPreview ? '4종 비교' : '크게 보기'}
+            ${icon('eye', 12)} ${showMixedPreview ? `${session.drafts.length}종 비교` : '크게 보기'}
           </button>
           <button
             type="button"
@@ -749,22 +749,6 @@ export function renderConceptStudioHtml(opts: {
                 >${icon('copy', 12)} 요청 복사</button>`
               : ''
           }
-          <button
-            type="button"
-            class="gdt-btn xs"
-            data-materialize-target="3"
-            ${isBusy ? 'disabled' : ''}
-          >
-            03 컴포넌트 랩
-          </button>
-          <button
-            type="button"
-            class="gdt-btn primary xs"
-            data-materialize-target="2"
-            ${isBusy ? 'disabled' : ''}
-          >
-            ${escapeHtml(materializeCtaLabel)} ${icon('chevronRight', 12)}
-          </button>
         </div>
       </div>
 
@@ -796,6 +780,7 @@ export function renderConceptStudioHtml(opts: {
                       class="gdt-mini-btn ${session.pinnedDraftIds.includes(activeDraft.id) ? 'is-pinned' : ''}"
                       data-draft-pin="${escapeHtml(activeDraft.id)}"
                     >${icon('pin', 12)} ${session.pinnedDraftIds.includes(activeDraft.id) ? '기준 고정됨' : '기준 고정'}</button>
+                    ${renderConfirmButton(isBusy)}
                   </div>
                 </div>
                 <div class="gdt-large-specimen-frame">
@@ -830,7 +815,7 @@ export function renderConceptStudioHtml(opts: {
             : `
               <div class="gdt-draft-grid gdt-codex-draft-grid">
                 ${session.drafts
-                  .map((draft, i) => renderDraftCard(draft, i, registry, project, session))
+                  .map((draft, i) => renderDraftCard(draft, i, registry, project, session, isBusy))
                   .join('')}
               </div>
             `

@@ -83,6 +83,23 @@ kbd {
   z-index: 30;
 }
 
+.gdt-next-step {
+  flex-shrink: 0;
+  background: var(--st-accent-soft);
+  border-bottom: 1px solid var(--st-border);
+  padding: 7px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--st-ink);
+}
+
+.gdt-next-step .gdt-btn {
+  flex-shrink: 0;
+}
+
 .gdt-topbar-left {
   display: flex;
   align-items: center;

@@ -280,6 +280,26 @@ writeJson('schemas/project.schema.json', {
           },
           layer: { type: 'string', enum: ['hud', 'menu', 'modal', 'overlay', 'cutin', 'dialogue'] },
           notes: { type: 'string' },
+          sceneBackdrop: { type: 'boolean' },
+        },
+      },
+    },
+    authoredDesign: {
+      type: 'object',
+      description: 'Tokens and parts made from the confirmed draft. tokenOverrides win over its tokens',
+      required: ['tokens', 'parts'],
+      properties: {
+        draftId: { type: 'string' },
+        tokens: { type: 'object' },
+        parts: {
+          type: 'object',
+          required: ['html', 'css'],
+          properties: {
+            html: { type: 'string' },
+            css: { type: 'string' },
+            js: { type: 'string' },
+            fontImports: { type: 'array', items: { type: 'string' } },
+          },
         },
       },
     },
@@ -446,6 +466,24 @@ writeJson('schemas/recipe.schema.json', {
     antiOverlapPolicy: { type: 'string', enum: ['none', 'verticalStack', 'fountainSpread', 'mergeSum'] },
     defaultSeed: { type: 'integer' },
     tags: { type: 'array', items: { type: 'string' } },
+    usage: {
+      type: 'object',
+      description: 'Purpose note printed in the implementation guide',
+      required: ['when', 'avoid', 'interrupt'],
+      properties: {
+        when: { type: 'string', minLength: 1 },
+        avoid: { type: 'string', minLength: 1 },
+        interrupt: { enum: ['retarget', 'reverse', 'snap', 'queue'], description: 'What happens when it is interrupted' },
+      },
+    },
+    reducedFallback: {
+      enum: ['static', 'opacityOnly', 'borderOnly', 'none'],
+      description: 'Replacement when the player turns on reduced motion',
+    },
+    staggerToken: {
+      ...tokenRefSchema,
+      description: 'motion.phase token whose stagger settings apply when the recipe plays per list item, e.g. {motion.in.item}',
+    },
     tracks: {
       type: 'array',
       minItems: 1,
@@ -458,7 +496,20 @@ writeJson('schemas/recipe.schema.json', {
           kind: { type: 'string', enum: ['pose', 'surfaceFx', 'particle', 'flight', 'value', 'trauma', 'synth'] },
           phase: { type: 'string', enum: ['anticipation', 'hitstop', 'impact', 'followThrough'] },
           startMs: { type: 'number', minimum: 0 },
-          durationMs: { type: 'number', minimum: 0 },
+          durationMs: { type: 'number', minimum: 0, description: 'Overridden by durationToken or clipToken' },
+          durationToken: { ...tokenRefSchema, description: 'duration token, so the track follows theme timing' },
+          startAfterTrack: {
+            type: 'string',
+            description: 'Id of the track this one follows; startMs then counts from the end of that track',
+          },
+          clipToken: {
+            ...tokenRefSchema,
+            description: 'Pose tracks only: motion.clip token supplying keyframes and duration (keyframes may then be [])',
+          },
+          holdEnd: {
+            type: 'boolean',
+            description: 'Pose tracks only: keep the final pose until the recipe ends. Use it for exits',
+          },
         },
       },
     },

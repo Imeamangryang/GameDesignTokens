@@ -2,6 +2,7 @@ import { composeDesignSystem } from '@gdt/core';
 import { buildHandoffBundle } from '@gdt/handoff';
 import { saveWorkspaceState } from '../workspace-sync.js';
 import type { StudioContext } from './context.js';
+import { getKnownAssetIds, getUsableAssets } from '../features/assets/known-assets.js';
 
 export function createWorkspaceActions({ root, state, clock, synth }: Pick<StudioContext, 'root' | 'state' | 'clock' | 'synth'>) {
   let toastTimer: number | null = null;
@@ -24,7 +25,8 @@ export function createWorkspaceActions({ root, state, clock, synth }: Pick<Studi
       div.id = 'gdt-toast-banner';
       div.className = 'gdt-toast';
       div.textContent = msg;
-      root.appendChild(div);
+      // A partial render replaces only the slot, so a message outside it would stay
+      (document.getElementById('gdt-toast-slot') ?? root).appendChild(div);
     }
     if (toastTimer !== null) window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
@@ -36,7 +38,13 @@ export function createWorkspaceActions({ root, state, clock, synth }: Pick<Studi
   function recomputeAndPersist(): void {
     state.ds = composeDesignSystem(state.registry, state.project);
     clock.setDesignSystem(state.ds);
-    const bundle = buildHandoffBundle(state.registry, state.project, state.feedback);
+    const bundle = buildHandoffBundle(
+      state.registry,
+      state.project,
+      state.feedback,
+      // Before the library is loaded every used id would look unknown
+      getKnownAssetIds() ? { manifest: { version: '1.0', items: [...getUsableAssets()] } } : undefined
+    );
     void saveWorkspaceState(
       state.localMode,
       state.project,

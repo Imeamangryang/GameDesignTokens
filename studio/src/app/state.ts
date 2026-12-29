@@ -20,6 +20,7 @@ import {
   createInitialPlaygroundState,
   type PlaygroundState,
 } from '../features/playground/state.js';
+import { createInitialFeedbackUiState, type FeedbackUiState } from '../features/feedback/state.js';
 import type { PreviewBackground } from '../features/screen-viewer/metadata.js';
 import type { StudioExportTab } from './export-view.js';
 import type { CoreTokenSectionId } from '../features/tokens/sheet-view.js';
@@ -73,6 +74,7 @@ export interface AppState {
   workspaceDir?: string;
   registry: GdtRegistry;
   overlay: RegistryOverlay;
+  screenVersions: Record<string, string>;
   project: ProjectCompositionSpec;
   ds: ResolvedDesignSystem;
   feedback: FeedbackDocument;
@@ -137,6 +139,7 @@ export interface AppState {
   feedbackCategory: FeedbackCategory;
   feedbackCommentDraft: string;
   feedbackOverallNote: string;
+  feedbackUi: FeedbackUiState;
   screenGenNote: string;
   attachChoreoSnapshot: boolean;
   pendingPinCoords: { xPct: number; yPct: number; hitNodeIds: string[] } | null;
@@ -190,6 +193,7 @@ export function createAppState(loaded: Awaited<ReturnType<typeof loadWorkspaceSt
     workspaceDir: loaded.workspaceDir,
     registry,
     overlay,
+    screenVersions: loaded.screenVersions,
     project,
     ds,
     feedback: loaded.feedback,
@@ -248,6 +252,7 @@ export function createAppState(loaded: Awaited<ReturnType<typeof loadWorkspaceSt
     feedbackCategory: 'style',
     feedbackCommentDraft: '',
     feedbackOverallNote: '',
+    feedbackUi: createInitialFeedbackUiState(),
     screenGenNote: '',
     attachChoreoSnapshot: false,
     pendingPinCoords: null,

@@ -1,83 +1,81 @@
 ---
 name: game-design-tokens
 description: >
-  Design, compose, validate, mockup, and refine genre-spanning Game UI & Game Juice (OKLCH perceptual colors, analytical springs, stepped pixel motion, hitstop, trauma^2 shake, 3-layer procedural synth audio, custom game widgets/screens with behavior contracts, Spatiotemporal Feedback, token maturity audit, and an engine-neutral implementation guide) using the Game Design Tokens (`gdt`) CLI or MCP tools. Trigger whenever building game HUDs, menus, card hands, radial wheels, skill trees, loot reveals, writing a UI implementation guide from a mockup, or resolving `ui-feedback.json` items. GDT does not generate engine code.
+  Make a game's UI together with the user using Game Design Tokens (`gdt`): concept drafts, then design tokens and parts from the draft the user picks, then the screens the user chooses as HTML mockups shown on a page. Use when the user asks for game UI or a game screen in any words ("○○ 게임 UI 만들어줘", "인벤토리 화면 만들어줘", "make a HUD for my game"), wants a made screen changed, wants tokens tuned, asks to resolve `ui-feedback.json` items, or wants an engine-neutral implementation guide from a mockup. Works from a CLI or a chat app that can run commands. GDT does not generate engine code.
 ---
 
-# Game Design Tokens (`gdt`) — AI Agent Skill Playbook
+# Game Design Tokens (`gdt`)
 
-Game UI is **not** SaaS web UI. Never generate generic flat white/gray Tailwind cards, hardcoded hex literals (`#ff0000`), or `setTimeout`-based fragile animations. Always ground game UI, presentation choreography, and sound cues in **Game Design Tokens**.
+You are the AI that does the work. `gdt` opens a page on the user's computer, passes the user's requests and clicks to you one piece of work at a time, and shows your results there. The user may click on the page or talk to you; both do the same thing.
 
-## Progressive-Disclosure References
-- [`references/token-taxonomy.md`](references/token-taxonomy.md): 7 Archetype Themes (incl. `retro-pixel`), 6 Orthogonal Axes (37 presets), and granular `set-token` overrides.
-- [`references/custom-widgets-and-screens.md`](references/custom-widgets-and-screens.md): Authoring Zero-Literal `CompoundComponentDef`, `ScreenSpec`, and `SituationRecipe` overlays inside `gdt-workspace/`.
-- [`references/implementation-guide.md`](references/implementation-guide.md): Behavior contracts (`ScreenSpec.behavior`), overflow prevention, token tiers & `gdt audit`, the `design-handoff/guide/` output, and feedback `defectClass`.
-- [`references/token-reference-files.md`](references/token-reference-files.md): Token value reference files (`web-css`, C++, GDScript, USS) — values only, not engine adapters.
+`gdt <command>` below is short for:
 
----
+```bash
+node packages/cli/dist/gdt.mjs --workspace "<project folder>" <command>
+```
 
-## 1. Zero-GUI Agent Workflow (CLI & MCP)
+It needs Node 20 or newer, and no install or API key. The script path is relative to the folder of this file in a downloaded skill, or to the repository root in a source checkout. Use an absolute project folder; it may be empty. Speak to the user in their language and in plain words, without command names.
 
-All capabilities work 100% headlessly via `node packages/cli/dist/bin.js` (or `npx gdt`) and `packages/mcp/dist/server.js`:
+## The flow
 
-1. **Discover & Recommend Harmony-Locked Presets**:
-   ```bash
-   node packages/cli/dist/bin.js recommend "스팀덱용 경쾌한 팝 아케이드 카드 덱빌딩 로그라이크" --apply
-   node packages/cli/dist/bin.js list themes      # 7 themes (graphite, frost, ticket, iron-gothic, pop-arcade, celestial-ink, retro-pixel)
-   node packages/cli/dist/bin.js list blueprints  # 7 genre blueprints
-   node packages/cli/dist/bin.js list recipes     # 19 situation recipes
-   node packages/cli/dist/bin.js list compounds   # Reusable game compounds
-   node packages/cli/dist/bin.js list tokens      # Resolved OKLCH / physics tokens
-   ```
-2. **Shape Feel via 5 Vibe Macros + Granular Per-Token Overrides**:
-   ```bash
-   node packages/cli/dist/bin.js tweak --juice 0.78 --sharpness 0.65 --warmth 0.40
-   node packages/cli/dist/bin.js set-token color.accent.primary '{"l":0.76,"c":0.18,"h":55}'
-   ```
-3. **Author Screen Mockups Strictly from Project Pending Screens (`gdt-workspace/screens/`)**:
-   New projects start with **0 screens**. Users select needed screen types from the Game UI Database catalog or add custom screens in Studio Stage 04 (`gdt.project.json` -> `plannedScreens`). Always read the pending screen list first and author mockups ONLY for the screens requested by the project (never invent unrelated game situations or genres):
-   ```bash
-   node packages/cli/dist/bin.js list screens --pending --json
-   node packages/cli/dist/bin.js scaffold --json
-   node packages/cli/dist/bin.js add-screen gdt-workspace/screens/<screen-id>.json --select   # include a `behavior` contract
-   node packages/cli/dist/bin.js add-compound gdt-workspace/compounds/<CompoundId>.json
-   node packages/cli/dist/bin.js add-recipe gdt-workspace/recipes/<recipe-id>.json
-   ```
-   Every screen needs a **behavior contract** (`behavior`: four checks + rule table `input → condition → result → sound/notice → focus` + control overrides). Read the mockup's real handlers, guards, cancel and focus-return branches — for `customHtml`/`customJs` mockups this is the only place that behavior survives. Never guess. See [`references/implementation-guide.md`](references/implementation-guide.md).
+| | Who | What happens |
+|---|---|---|
+| 1 | You | `gdt drafts "<the user's words>"` opens the page and prints the first work |
+| | You | Do the printed work in the folder it names, then `gdt done`. Repeat while it prints work: the style of the references, then four drafts, then a correction of each |
+| 2 | User | Picks a draft on the page, or tells you: `gdt pick 2`. For another round: `gdt refine "<their words>"` |
+| | You | Make the tokens and parts, handed to you the same way |
+| 3 | User | Chooses screens on the page, which opens the list of screens by itself when the parts are done, or tells you: `gdt screens <id> <id> --make`. A screen of their own: `"<id>:<name>:<what it is for>"`, with a lowercase ASCII id |
+| 4 | You | Make the screens as they are handed to you, one by one |
+| | User | Looks at them on the page and asks for changes there, or tells you: `gdt revise <id> "<their words>"` |
 
-4. **Validate Strictly & Audit Maturity Before Handing Off**:
-   ```bash
-   node packages/cli/dist/bin.js validate
-   node packages/cli/dist/bin.js audit
-   ```
-   Fix every reported `ValidationIssue` using its `agentFixHint` until `0 errors`, then clear `behavior-contract` / `token-tier-direction` / `token-naming` warnings and raise the `audit` grade toward `mature`.
+- **Pass on the user's words unaltered.** Do not summarise, translate or add to them. Do not design ahead of the work: each piece comes with its full material and file formats.
+- **Reference images** the user gives you go along with the request, one `--ref` for each file: `gdt drafts "<words>" --ref <file> --ref <file>`. `gdt` copies them into the project folder.
+- **Ask first only when you do not know what game it is.** Anything else the user can settle by looking at drafts.
+- **Choices belong to the user.** Do not pick a draft or add screens on their behalf unless they told you to decide.
 
-5. **Process Spatiotemporal Human Feedback (`ui-feedback.json`)**:
-   ```bash
-   # 1) Read open feedback items with exact [t0..t1]ms timeline, visual snapshot metadata & bound token paths
-   node packages/cli/dist/bin.js feedback prompt
+### `gdt next` and `gdt done`
 
-   # 2) Modify tokens/macros in gdt.project.json (NEVER hardcode raw literals!)
-   node packages/cli/dist/bin.js tweak --juice 0.38
+Every command above ends by waiting for the next piece of work and printing it: the folder, the images to look at, the task and how to finish.
 
-   # 3) Transition to 'needs_review' so the human can run [B] Before/After Loop Replay in Studio!
-   node packages/cli/dist/bin.js feedback review --id <fb_id> --summary "Reduced heavy trauma shake via juiceIntensity 0.38"
-   ```
-   > **CRITICAL**: Always transition fixed items to `needs_review` (`feedback review`), **NOT** directly to `resolved`, so the human creator can verify the `[t0..t1]` Before/After replay in Studio and approve (`approve`) or reopen (`reopen --note`)!
-   > Items with `defectClass: "tolerance"` are allowed differences — do not spend fix time on them; confirm with the human instead.
+- **Several pieces printed together do not depend on each other**, such as the four drafts and later their four corrections. Do them at the same time with subagents if you can, one for each piece, or else in turn. Give a subagent the folder, the images and the `BRIEF.md` in it, which holds the whole task. Judge each draft on its own.
+- When the task asks for an answer rather than files, save the answer in `answer.txt` in that folder, exactly in the format the task gives.
+- Only you report work, not your subagents: `gdt done <id> <id> ...` takes all the finished ones at once. Pieces you leave out are printed again.
 
-6. **Generate the Handoff Pack with the Engine-Neutral Implementation Guide**:
-   ```bash
-   node packages/cli/dist/bin.js handoff --out design-handoff   # guide/README.md, guide/screens/<id>.md, guide/behavior.json
-   ```
-   Implementers follow `guide/`; `exports/*` are token value reference files only. When implementing from a guide: one screen at a time, widen only after the first screen of a family passes human review, and fix the shared component/token when the same defect cause appears twice.
+- `gdt done <id>` reports the work as finished, then waits for the next. If you could not do it, `gdt done <id> --error "<reason>"`. The output has the exact command to run.
+- When a step is complete, the output says what the user can now see. Tell the user that in a sentence, then run `gdt next`. **Clicks on the page reach you only while you are listening**, so keep running it for as long as the user is working on the page.
+- "Nothing yet" is not an error. Run `gdt next` again.
+- **If your shell calls have a time limit**, use a shorter wait, such as `gdt next --wait 90`, and run it again each time. If a call is cut off, run `gdt next`: unfinished work is handed out again.
+- The same job may come back with pictures of your result, so that you can improve it. That is one more piece of work.
+- If you have to end your turn, tell the user to write "계속" in the chat after clicking on the page. When they do, run `gdt next`.
 
-## 2. Non-Negotiable Game UI Architecture Rules
+### With MCP tools instead of a shell
 
-- **Peripheral-First HUD**: Keep the center 60% of `battle-hud` unobstructed for gameplay telegraphs.
-- **Game-Native Topologies**: Use `ArcFan` for card hands, `RadialWheel` for quick wheels, `AnchorSockets` for equipment slots, `NodeGraph` for skill trees, and `PerspectiveTilt` for dynamic command blades.
-- **World-Backdrop Contrast**: Every HUD element must remain legible over blinding white snowfields (`bright-snowfield`) AND dark dungeons (`dark-dungeon`) via `hud.readability` backplates and text halos.
-- **Dual-Encoded Semantics**: Never encode rarity, damage type, or threat by hue alone—always pair color with `iconId` + `badgeShape` + `pattern`.
-- **Pure Time-Function Juice**: Evaluate animations as `state = evaluate(t, seed)` (`@gdt/director`)—zero `setTimeout`, zero unseeded `Math.random()`.
-- **Overflow Up Front**: Every text-bearing node declares `overflowPolicy`; text boxes grow with content (no fixed height); ellipsis only where the mockup already truncates.
-- **Token Tiers**: Screens bind `sys`/`comp` roles, never `ref.*` palette values; references flow comp → sys → ref; names describe meaning, never values (`size-46q`).
+When you cannot run commands or reach the user's files, the MCP server does the same: `node packages/mcp/dist/portable.mjs --workspace "<project folder>"`, set up in the chat app by the user. The tool `studio_flow` takes the commands above, such as `{"command": "pick", "args": ["2"]}`, and hands you the work with its pictures. Work on the folder with `list_work_files`, `read_work_file` and `write_work_file`, then call `done`. While you have several pieces, name the piece in the `work` argument of these file tools. A call waits about 40 seconds; "nothing yet" means call `next` again. References have to be in the project folder already, or the user adds them on the page.
+
+### When the page does not open
+
+`gdt studio --no-open` prints the address. Give it to the user, or open it in a browser you control. The page has to stay open, since it carries out the commands and saves the results.
+
+When no browser can reach this computer at all, work with files: `gdt init "<title>"`, show your drafts in the chat in whatever way it allows, put the chosen look into the tokens ([portable.md](references/portable.md)), then make `screens/<id>.html` for the screens the user names, run `gdt html`, and hand them over with `gdt share <id>`. Say that the page was not used.
+
+## Editing without the flow
+
+`screens/<id>.html` is the only source of a screen, and you may edit it directly at any time, for example for a small change. Read the current file right before editing, leave the generated `gdt-tokens` and `gdt-runtime` blocks alone, then run `gdt html`: it refreshes the tokens in every screen and reports what is wrong, with exit code 1 on errors. An open page shows the change by itself. File layout, assets and chat apps without folder access: [portable.md](references/portable.md).
+
+To retune the whole design, change a token (`gdt set-token <path> '<value>'`), not the screens.
+
+## Feedback and handoff
+
+- Comments the user left on screens are in `ui-feedback.json`: `gdt feedback prompt` prints the open ones. After fixing one, run `gdt feedback review --id <id> --summary "<what changed>"`. Only the user marks it resolved.
+- `gdt validate` and `gdt audit` check the project. `gdt handoff` writes the implementation guide to `design-handoff/guide/`. The screen HTML stays the source of truth for re-implementation; the guide must not contain guesses.
+
+## References
+
+Read these when the work at hand needs them.
+
+- [portable.md](references/portable.md): project files, the layout of a screen file, assets, older projects.
+- [authoring-screens-and-concepts.md](references/authoring-screens-and-concepts.md): material for a screen made without the flow, and the draft format of the MCP tool `submit_concept_drafts`.
+- [implementation-guide.md](references/implementation-guide.md): behavior contract, overflow policy, token tiers, audit, guide output, defect classes.
+- [custom-widgets-and-screens.md](references/custom-widgets-and-screens.md): JSON formats of reusable compounds and recipes.
+- [token-taxonomy.md](references/token-taxonomy.md): presets, motion clips, recipes, component styles, token overrides.
+- [token-reference-files.md](references/token-reference-files.md): token values in CSS, C++, GDScript and USS syntax.

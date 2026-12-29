@@ -18,6 +18,7 @@ import type {
   OrnamentKind,
   OklchColorValue,
 } from './tokens.js';
+import type { AuthoredDesign } from './authored-design.js';
 
 /**
  * 5 Semantic Aesthetic Macros (0.0 to 1.0, neutral = 0.5).
@@ -236,6 +237,8 @@ export interface ProjectCompositionSpec {
     fontImports?: string[];
     styleContract?: UiStyleContract;
   };
+  /** Tokens and parts made from the confirmed draft. The layer between `taste` and `tokenOverrides` */
+  authoredDesign?: AuthoredDesign;
   /** Delta-only overrides so upstream registry updates never conflict */
   tokenOverrides: Record<string, unknown>;
 }

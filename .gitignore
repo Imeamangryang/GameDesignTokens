@@ -3,8 +3,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 
-# Tauri / Electron Native Build
-studio/src-tauri/target/
+# Electron Native Build
 .desktop-stage/
 release/
 
@@ -25,6 +24,7 @@ coverage/
 # Local GDT project state (each contributor generates their own)
 /gdt.project.json
 /ui-feedback.json
+/ui-feedback-pictures/
 /design-handoff/
 /gdt-workspace/
 /exports/

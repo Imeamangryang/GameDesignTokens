@@ -1,8 +1,6 @@
 import type { ResolvedDesignSystem } from '@gdt/core';
 import type {
   GameElevationValue,
-  GameFrameValue,
-  GameInteractionStateValue,
   GameScrimValue,
   GameShapeValue,
   MotionAccessibilityValue,
@@ -15,240 +13,25 @@ import { icon } from '../../icons.js';
 import { escapeHtml } from '../../shared/html.js';
 import {
   elevationShadowCss,
-  formatTokenValueSummary,
   getColorHex,
   getColorRgba,
   getDimPx,
   getFontStack,
   shapeInlineCss,
 } from '../../shared/token-style.js';
-import { renderSlideOverTokenDrawer } from '../tokens/drawer-view.js';
 import { resolvePanelStyle } from './panel-style.js';
+import { renderCardDemos, renderSliderDemos, renderSlotDemos, renderTabDemos, renderToggleDemos } from './part-demos-view.js';
+import { buildLabPartsCss, labReactionVars } from './part-styles.js';
 import type { PlaygroundState } from './state.js';
-
-export interface LabGroupMeta {
-  id: string;
-  num: string;
-  name: string;
-  shortName: string;
-  tokens: readonly string[];
-}
-
-export const LAB_GROUPS: readonly LabGroupMeta[] = [
-  {
-    id: 'buttons',
-    num: '01',
-    name: '버튼 · 6상태 · 조작 안전장치',
-    shortName: '버튼·안전',
-    tokens: [
-      'color.accent.primary',
-      'color.text.onAccent',
-      'color.surface.panel',
-      'color.border.default',
-      'color.border.focus',
-      'shape.button',
-      'frame.button',
-      'interaction.hover',
-      'interaction.pressed',
-      'interaction.focused',
-      'interaction.selected',
-      'interaction.disabled',
-      'motion.feedback.holdConfirm',
-      'motion.feedback.repeatDamping',
-      'motion.spring.productive',
-    ],
-  },
-  {
-    id: 'panels',
-    num: '02',
-    name: '패널 · 카드 · In/Loop/Out',
-    shortName: '패널·모션',
-    tokens: [
-      'color.surface.panel',
-      'color.surface.card',
-      'surface.panel',
-      'surface.card',
-      'shape.panel',
-      'frame.panel',
-      'elevation.2',
-      'motion.in.panel',
-      'motion.out.panel',
-      'motion.loop.ambient',
-      'motion.spring.spatialDefault',
-      'motion.spring.effectsDefault',
-    ],
-  },
-  {
-    id: 'gauges',
-    num: '03',
-    name: '게이지 · 수치 롤링 · 로딩 교차',
-    shortName: '게이지·로딩',
-    tokens: [
-      'color.surface.inset',
-      'color.accent.positive',
-      'color.accent.primary',
-      'color.accent.warning',
-      'color.accent.danger',
-      'shape.badge',
-      'motion.feedback.valueDelta',
-      'motion.feedback.loadingCrossfade',
-      'typography.family.mono',
-    ],
-  },
-  {
-    id: 'slots',
-    num: '04',
-    name: '그리드 슬롯 · 스태거 예산 · 이동 포커스',
-    shortName: '슬롯·포커스',
-    tokens: [
-      'color.surface.inset',
-      'color.border.default',
-      'color.accent.primary',
-      'shape.card',
-      'sizing.slot.md',
-      'motion.in.item',
-      'motion.out.item',
-      'motion.loop.focus',
-      'motion.input.gamepad',
-      'interaction.selected',
-    ],
-  },
-  {
-    id: 'inputs',
-    num: '05',
-    name: '옵션 · 드롭다운 · 경계 탄성',
-    shortName: '옵션·경계',
-    tokens: [
-      'color.surface.inset',
-      'color.border.default',
-      'color.border.focus',
-      'color.accent.primary',
-      'shape.input',
-      'sizing.control.md',
-      'layer.floating',
-      'elevation.3',
-      'motion.feedback.boundaryResistance',
-    ],
-  },
-  {
-    id: 'navigation',
-    num: '06',
-    name: '화면 전환 토폴로지 · 인터럽트',
-    shortName: '전환·탭',
-    tokens: [
-      'color.surface.panel',
-      'color.surface.inset',
-      'color.accent.primary',
-      'color.text.primary',
-      'color.text.secondary',
-      'shape.button',
-      'interaction.focused',
-      'motion.transition.lateralPeer',
-      'motion.transition.hierarchicalPush',
-      'motion.transition.sharedContainer',
-      'typography.family.mono',
-    ],
-  },
-  {
-    id: 'overlays',
-    num: '07',
-    name: '모달 · 스크림 · 툴팁',
-    shortName: '모달·스크림',
-    tokens: [
-      'color.surface.elevated',
-      'surface.elevated',
-      'layer.modal',
-      'elevation.4',
-      'scrim.medium',
-      'motion.in.modal',
-      'motion.out.modal',
-      'motion.transition.overlayModal',
-      'shape.panel',
-      'frame.panel',
-    ],
-  },
-  {
-    id: 'feedback',
-    num: '08',
-    name: '배지 · 알림 · 주의 루프',
-    shortName: '알림·루프',
-    tokens: [
-      'color.accent.positive',
-      'color.accent.warning',
-      'color.accent.danger',
-      'color.accent.primary',
-      'color.surface.card',
-      'shape.badge',
-      'layer.toast',
-      'motion.loop.attention',
-    ],
-  },
-];
-
-export function renderLabPopoverContent(ds: ResolvedDesignSystem, id: string): string {
-  const group = LAB_GROUPS.find((g) => g.id === id);
-  if (!group) return '';
-  const paths = group.tokens.filter((p) => ds.tokens[p]);
-
-  return `
-    <div class="lab-pop-head">
-      <div>
-        <span class="lab-pop-num">${group.num}</span>
-        <strong>${escapeHtml(group.name)} · 적용 토큰</strong>
-      </div>
-      <button type="button" class="lab-pop-close" data-lab-close-inspector="1" aria-label="토큰 패널 닫기">×</button>
-    </div>
-    <div class="lab-pop-body">
-      <div class="lab-insp-list">
-        ${paths
-          .map((p) => {
-            const info = formatTokenValueSummary(ds, p);
-            return `
-              <button type="button" class="lab-insp-edit" data-edit-token="${escapeHtml(p)}">
-                <span class="insp-top">${info.previewHtml}<code>${escapeHtml(p)}</code></span>
-                <span class="insp-bottom">
-                  ${info.aliasLabel ? `<span class="insp-alias">→ ${escapeHtml(info.aliasLabel)}</span>` : '<span></span>'}
-                  <strong>${escapeHtml(info.valueLabel)}</strong>
-                </span>
-              </button>
-            `;
-          })
-          .join('')}
-      </div>
-    </div>
-  `;
-}
-
-function buildStateInlineStyle(
-  st: GameInteractionStateValue | undefined,
-  focusHex: string,
-  accentHex: string
-): string {
-  if (!st) return '';
-  const bright = Math.max(0.55, Math.min(1.4, 1 + st.lightnessDelta * 2.2));
-  const parts = [
-    `transform:translateY(${st.offsetYPx}px) scale(${st.scale})`,
-    `filter:brightness(${bright.toFixed(2)}) saturate(${st.saturationScale.toFixed(2)})`,
-    `opacity:${st.opacity}`,
-  ];
-  if (st.ringWidthPx > 0) {
-    parts.push(`outline:${st.ringWidthPx}px solid ${focusHex}`);
-    parts.push(`outline-offset:${st.ringOffsetPx}px`);
-  }
-  if (st.glowIntensity > 0.02) {
-    const glowPx = Math.round(st.glowIntensity * 18);
-    parts.push(`box-shadow:0 0 ${glowPx}px color-mix(in srgb, ${accentHex} ${Math.round(st.glowIntensity * 70)}%, transparent)`);
-  }
-  if (st.borderBoost >= 0.75) {
-    parts.push(`border-color:${focusHex}`);
-  }
-  return parts.join(';');
-}
+import { renderButtonStateMatrix } from './state-matrix.js';
+import { LAB_GROUPS, renderTokenDock } from './token-panel-view.js';
 
 export function renderInteractivePlaygroundHtml(
   ds: ResolvedDesignSystem,
   pg: PlaygroundState,
-  editingPath: string | null
+  editingPath: string | null,
+  /** 상단 막대 오른쪽에 둘 버튼. 랩은 내용을 모른다. */
+  barToolsHtml = ''
 ): string {
   const panelStyle = resolvePanelStyle(ds, 'panel', 'panel', 'panel');
   const cardStyle = resolvePanelStyle(ds, 'card', 'card', 'card');
@@ -263,29 +46,15 @@ export function renderInteractivePlaygroundHtml(
 
   const btnShape = shapeInlineCss(ds.tokens['shape.button']?.resolvedValue as GameShapeValue | undefined);
   const inputShape = shapeInlineCss(ds.tokens['shape.input']?.resolvedValue as GameShapeValue | undefined);
-  const cardShape = shapeInlineCss(ds.tokens['shape.card']?.resolvedValue as GameShapeValue | undefined);
   const badgeShape = shapeInlineCss(ds.tokens['shape.badge']?.resolvedValue as GameShapeValue | undefined);
 
-  const btnFrame = ds.tokens['frame.button']?.resolvedValue as GameFrameValue | undefined;
-  const btnLip = btnFrame?.bottomLipDepth ?? 2;
-  const btnStroke = btnFrame?.strokeWidth ?? 1.5;
-
-  const slotPx = Math.max(54, Math.min(76, getDimPx(ds, 'sizing.slot.md', 64)));
-  const controlPx = Math.max(32, Math.min(46, getDimPx(ds, 'sizing.control.md', 38)));
+  const controlPx = getDimPx(ds, 'sizing.control.md', 38);
   const spaceMd = getDimPx(ds, 'spacing.md', 14);
   const spaceSm = getDimPx(ds, 'spacing.sm', 8);
 
   const canvasHex = getColorHex(ds, 'color.surface.canvas', '#111827');
-  const focusHex = getColorHex(ds, 'color.border.focus', '#facc15');
-  const accentHex = getColorHex(ds, 'color.accent.primary', '#60a5fa');
   const canvasL = ds.compiledColors['color.surface.canvas']?.oklch.l ?? 0.16;
   const isLightCanvas = canvasL > 0.62;
-
-  const stHover = ds.tokens['interaction.hover']?.resolvedValue as GameInteractionStateValue | undefined;
-  const stPressed = ds.tokens['interaction.pressed']?.resolvedValue as GameInteractionStateValue | undefined;
-  const stFocused = ds.tokens['interaction.focused']?.resolvedValue as GameInteractionStateValue | undefined;
-  const stSelected = ds.tokens['interaction.selected']?.resolvedValue as GameInteractionStateValue | undefined;
-  const stDisabled = ds.tokens['interaction.disabled']?.resolvedValue as GameInteractionStateValue | undefined;
 
   const elev2 = ds.tokens['elevation.2']?.resolvedValue as GameElevationValue | undefined;
   const elev3 = ds.tokens['elevation.3']?.resolvedValue as GameElevationValue | undefined;
@@ -314,10 +83,6 @@ export function renderInteractivePlaygroundHtml(
     | MotionAccessibilityValue
     | undefined;
 
-  const hoverScaleEffective =
-    1 + ((stHover?.scale ?? 1.02) - 1) * (activeInputProfile?.hoverWeight ?? 1);
-  const pressScaleEffective =
-    1 - (1 - (stPressed?.scale ?? 0.97)) * (activeInputProfile?.pressScaleWeight ?? 1);
   const loopsEffectivelyPaused =
     pg.loopsPaused ||
     pg.motionTier === 'off' ||
@@ -332,7 +97,6 @@ export function renderInteractivePlaygroundHtml(
     `--lab-text:${getColorRgba(ds, 'color.text.primary', '#f8fafc')}`,
     `--lab-sub:${getColorRgba(ds, 'color.text.secondary', '#b6c1d0')}`,
     `--lab-muted:${getColorRgba(ds, 'color.text.muted', '#7c8ba1')}`,
-    `--lab-on-accent:${getColorRgba(ds, 'color.text.onAccent', '#0f172a')}`,
     `--lab-accent:${getColorRgba(ds, 'color.accent.primary', '#60a5fa')}`,
     `--lab-accent2:${getColorRgba(ds, 'color.accent.secondary', '#818cf8')}`,
     `--lab-positive:${getColorRgba(ds, 'color.accent.positive', '#4ade80')}`,
@@ -344,22 +108,10 @@ export function renderInteractivePlaygroundHtml(
     `--lab-font-display:${getFontStack(ds, 'display')}`,
     `--lab-font-ui:${getFontStack(ds, 'ui')}`,
     `--lab-font-mono:${getFontStack(ds, 'mono')}`,
-    `--lab-btn-lip:${btnLip}px`,
-    `--lab-btn-stroke:${btnStroke}px`,
-    `--lab-slot-size:${slotPx}px`,
     `--lab-control-h:${controlPx}px`,
     `--lab-space-md:${spaceMd}px`,
     `--lab-space-sm:${spaceSm}px`,
     `--lab-hairline:${isLightCanvas ? 'rgba(15, 23, 42, 0.14)' : 'rgba(248, 250, 252, 0.12)'}`,
-    `--lab-hover-scale:${hoverScaleEffective.toFixed(3)}`,
-    `--lab-hover-y:${((stHover?.offsetYPx ?? -1) * (activeInputProfile?.hoverWeight ?? 1)).toFixed(1)}px`,
-    `--lab-hover-bright:${(1 + (stHover?.lightnessDelta ?? 0.06) * 2).toFixed(2)}`,
-    `--lab-press-scale:${pressScaleEffective.toFixed(3)}`,
-    `--lab-press-y:${stPressed?.offsetYPx ?? 2}px`,
-    `--lab-focus-ring-w:${stFocused?.ringWidthPx ?? 2}px`,
-    `--lab-focus-ring-off:${stFocused?.ringOffsetPx ?? 2}px`,
-    `--lab-disabled-op:${stDisabled?.opacity ?? 0.42}`,
-    `--lab-disabled-sat:${stDisabled?.saturationScale ?? 0.35}`,
     `--lab-elev-2:${elevationShadowCss(elev2)}`,
     `--lab-elev-3:${elevationShadowCss(elev3)}`,
     `--lab-elev-4:${elevationShadowCss(elev4)}`,
@@ -372,25 +124,21 @@ export function renderInteractivePlaygroundHtml(
     `--lab-loop-attention-dur:${(loopAttention?.periodMs ?? 1100) + (loopAttention?.restIntervalMs ?? 2200)}ms`,
     `--lab-loop-attention-amp:${loopAttention?.amplitude ?? 0.72}`,
     `--lab-shimmer-dur:${fbLoading?.secondaryDurationMs ?? 1500}ms`,
+    ...labReactionVars(ds, activeInputProfile),
   ].join(';');
 
   const dynamicShapeCss = `
-    .lab-canvas .g-btn,
-    .lab-canvas .g-tab,
     .lab-canvas .g-menu-btn,
     .lab-canvas .g-stepper-btn,
     .lab-canvas .g-select-trigger { ${btnShape} }
     .lab-canvas .g-input,
     .lab-canvas .g-gauge-track,
     .lab-canvas .g-option-row { ${inputShape} }
-    .lab-canvas .g-slot { ${cardShape} }
     .lab-canvas .g-badge,
     .lab-canvas .g-gauge-fill,
     .lab-canvas .g-alert,
     .lab-canvas .g-keycap { ${badgeShape} }
   `;
-
-  const selectedGroup = LAB_GROUPS.find((g) => g.id === pg.selectedId);
 
   const sectionWrap = (id: string, bodyHtml: string, headerToolsHtml = '') => {
     const meta = LAB_GROUPS.find((g) => g.id === id)!;
@@ -399,14 +147,20 @@ export function renderInteractivePlaygroundHtml(
       <section
         class="lab-showcase-group ${isInspected ? 'is-inspected' : ''}"
         id="lab-sec-${id}"
-        data-lab-inspect="${id}"
-        tabindex="0"
+        data-lab-section="${id}"
       >
-        <header class="lab-group-label">
+        <header class="lab-group-label" data-lab-section-head="${id}">
           <span class="num">${meta.num}</span>
           <h3>${meta.name}</h3>
           ${headerToolsHtml ? `<div class="lab-group-tools">${headerToolsHtml}</div>` : ''}
-          <span class="lab-group-peek">토큰 보기</span>
+          <button
+            type="button"
+            class="lab-group-peek"
+            data-lab-show-tokens="${id}"
+            aria-controls="lab-token-dock"
+            aria-pressed="${isInspected ? 'true' : 'false'}"
+            aria-label="${meta.name} 토큰 보기"
+          >토큰 보기</button>
         </header>
         <div class="lab-group-stage">
           ${bodyHtml}
@@ -415,58 +169,13 @@ export function renderInteractivePlaygroundHtml(
     `;
   };
 
-  const stateMatrixItems = [
-    { key: 'default', label: 'Default', style: '' },
-    { key: 'hover', label: 'Hover', style: buildStateInlineStyle(stHover, focusHex, accentHex) },
-    { key: 'pressed', label: 'Pressed', style: buildStateInlineStyle(stPressed, focusHex, accentHex) },
-    { key: 'focused', label: 'Focused', style: buildStateInlineStyle(stFocused, focusHex, accentHex) },
-    { key: 'selected', label: 'Selected', style: buildStateInlineStyle(stSelected, focusHex, accentHex) },
-    { key: 'disabled', label: 'Disabled', style: buildStateInlineStyle(stDisabled, focusHex, accentHex) },
-  ] as const;
-
   const panelPhaseAttrs = `data-in-dur="${inPanel?.durationMs ?? 220}" data-in-y="${inPanel?.offsetYPx ?? 12}" data-in-scale="${inPanel?.scaleFrom ?? 0.97}" data-in-ease="cubic-bezier(${(inPanel?.easing ?? [0.18, 0.9, 0.24, 1]).join(',')})" data-out-dur="${outPanel?.durationMs ?? 160}" data-out-y="${outPanel?.offsetYPx ?? 8}" data-out-scale="${outPanel?.scaleFrom ?? 0.98}" data-out-ease="cubic-bezier(${(outPanel?.easing ?? [0.4, 0, 1, 1]).join(',')})"`;
   const modalPhaseAttrs = `data-in-dur="${inModal?.durationMs ?? 260}" data-in-y="${inModal?.offsetYPx ?? 16}" data-in-scale="${inModal?.scaleFrom ?? 0.94}" data-in-ease="cubic-bezier(${(inModal?.easing ?? [0.22, 1.12, 0.36, 1]).join(',')})" data-out-dur="${outModal?.durationMs ?? 180}" data-out-y="${outModal?.offsetYPx ?? 10}" data-out-scale="${outModal?.scaleFrom ?? 0.95}" data-out-ease="cubic-bezier(${(outModal?.easing ?? [0.4, 0, 1, 1]).join(',')})"`;
   const itemPhaseAttrs = `data-in-dur="${inItem?.durationMs ?? 180}" data-in-y="${inItem?.offsetYPx ?? 8}" data-in-scale="${inItem?.scaleFrom ?? 0.96}" data-in-stagger="${inItem?.staggerMs ?? 36}" data-in-max-stagger="${inItem?.maxTotalStaggerMs ?? 420}" data-in-stagger-curve="${inItem?.staggerCurve ?? 'easeOut'}" data-in-ease="cubic-bezier(${(inItem?.easing ?? [0.18, 0.9, 0.24, 1]).join(',')})"`;
 
-  const renderSlotItems = (count: 6 | 12) => {
-    const items: string[] = [];
-    for (let i = 0; i < count; i++) {
-      const num = String(i + 1).padStart(2, '0');
-      if (i === 0) {
-        items.push(`
-          <button type="button" class="g-slot selected" data-lab-slot="${i}" aria-pressed="true">
-            <span class="g-slot-glyph g-mono">${num}</span>
-            <span class="g-slot-tag">선택</span>
-          </button>
-        `);
-      } else if (i === count - 2) {
-        items.push(`
-          <button type="button" class="g-slot empty" data-lab-slot="${i}" aria-pressed="false" aria-label="빈 슬롯">
-            <span class="g-slot-glyph">${icon('plus', 16)}</span>
-          </button>
-        `);
-      } else if (i === count - 1) {
-        items.push(`
-          <button type="button" class="g-slot locked" disabled aria-label="잠긴 슬롯">
-            <span class="g-slot-glyph">${icon('lock', 15)}</span>
-          </button>
-        `);
-      } else {
-        const badgeCount = i % 3 === 2 ? `×${(i + 1) * 2}` : '';
-        items.push(`
-          <button type="button" class="g-slot" data-lab-slot="${i}" aria-pressed="false">
-            <span class="g-slot-glyph g-mono">${num}</span>
-            ${badgeCount ? `<span class="g-slot-count g-mono">${badgeCount}</span>` : ''}
-          </button>
-        `);
-      }
-    }
-    return items.join('');
-  };
-
   return `
     <main
-      class="gdt-pg-shell ${editingPath ? 'drawer-open' : ''} ${loopsEffectivelyPaused ? 'is-loops-paused' : ''} tier-${pg.motionTier} input-${pg.inputModality}"
+      class="gdt-pg-shell ${loopsEffectivelyPaused ? 'is-loops-paused' : ''} tier-${pg.motionTier} input-${pg.inputModality}"
       data-motion-tier="${pg.motionTier}"
       data-loops-paused="${loopsEffectivelyPaused ? '1' : '0'}"
       data-input-modality="${pg.inputModality}"
@@ -480,6 +189,7 @@ export function renderInteractivePlaygroundHtml(
                 type="button"
                 class="lab-jump-pill ${pg.selectedId === g.id ? 'active' : ''}"
                 data-lab-category="${g.id}"
+                aria-pressed="${pg.selectedId === g.id ? 'true' : 'false'}"
               >
                 <span class="num">${g.num}</span>
                 <span>${g.shortName}</span>
@@ -487,6 +197,7 @@ export function renderInteractivePlaygroundHtml(
             `
           ).join('')}
         </nav>
+        ${barToolsHtml}
       </div>
 
       <div class="lab-env-bar" aria-label="UX 모션 테스트 환경">
@@ -529,41 +240,42 @@ export function renderInteractivePlaygroundHtml(
         <span class="lab-env-meta">스케일 ${Math.round((activeInputProfile?.motionScale ?? 1) * 100)}% · 포커스 이동 ${activeInputProfile?.focusTravelMs ?? 0}ms</span>
       </div>
 
+      <div class="lab-workspace">
       <div
         class="lab-canvas"
         id="gdt-pg-scroll"
         style="${escapeHtml(cssVars)};background-color:${escapeHtml(canvasHex)};"
       >
-        <style>${dynamicShapeCss}</style>
+        <style>${dynamicShapeCss}${buildLabPartsCss(ds)}</style>
 
         <div class="lab-canvas-inner">
           ${sectionWrap(
             'buttons',
             `
               <div class="lab-flex-row">
-                <button type="button" class="g-btn primary">확인</button>
-                <button type="button" class="g-btn secondary">보조 동작</button>
-                <button type="button" class="g-btn ghost">취소</button>
-                <button type="button" class="g-btn toggle" data-lab-toggle="1" aria-pressed="true">선택됨</button>
-                <button type="button" class="g-btn icon-only" aria-label="설정">${icon('sliders', 15)}</button>
-                <button type="button" class="g-btn secondary" disabled>비활성</button>
+                <button type="button" class="g-btn gdt-c-button-primary">확인</button>
+                <button type="button" class="g-btn gdt-c-button">보조 동작</button>
+                <button type="button" class="g-btn gdt-c-button-ghost">취소</button>
+                <button type="button" class="g-btn gdt-c-button" data-lab-toggle="1" aria-pressed="true">선택됨</button>
+                <button type="button" class="g-btn gdt-c-button icon-only" aria-label="설정">${icon('sliders', 15)}</button>
+                <button type="button" class="g-btn gdt-c-button" disabled>비활성</button>
               </div>
               <div class="lab-subblock-bar">
                 <span class="lab-sublabel">조작 안전장치</span>
                 <div class="lab-flex-row">
                   <button
                     type="button"
-                    class="g-btn g-hold-btn"
+                    class="g-btn gdt-c-button-danger g-hold-btn"
                     data-lab-hold-btn="1"
                     data-hold-dur="${fbHold?.durationMs ?? 720}"
                     data-hold-rollback="${fbHold?.secondaryDurationMs ?? 200}"
                   >
-                    <span class="g-hold-fill" data-lab-hold-fill="1"></span>
+                    <span class="g-hold-fill gdt-c-button-danger-fill" data-lab-hold-fill="1"></span>
                     <span class="g-hold-label" data-lab-hold-label="1">길게 눌러 확정 (${fbHold?.durationMs ?? 720}ms)</span>
                   </button>
                   <button
                     type="button"
-                    class="g-btn secondary g-repeat-btn"
+                    class="g-btn gdt-c-button g-repeat-btn"
                     data-lab-repeat-btn="1"
                     data-repeat-window="${fbRepeat?.durationMs ?? 1200}"
                     data-repeat-decay="${fbRepeat?.factor ?? 0.65}"
@@ -576,18 +288,7 @@ export function renderInteractivePlaygroundHtml(
               </div>
               <div class="lab-subblock-bar">
                 <span class="lab-sublabel">상태 반응</span>
-                <div class="lab-state-matrix">
-                  ${stateMatrixItems
-                    .map(
-                      (s) => `
-                        <div class="lab-state-cell">
-                          <div class="g-btn secondary g-state-specimen" style="${escapeHtml(s.style)}">${s.label}</div>
-                          <code class="g-mono">${s.key}</code>
-                        </div>
-                      `
-                    )
-                    .join('')}
-                </div>
+                ${renderButtonStateMatrix(ds, pg.stylePart)}
               </div>
             `,
             `<button type="button" class="lab-mini-action" data-lab-reject-demo="1">${icon('spark', 11)} 거절 흔들림</button>`
@@ -611,17 +312,7 @@ export function renderInteractivePlaygroundHtml(
                   </div>
                 </div>
 
-                <div class="g-card" style="${escapeHtml(cardStyle.style)};box-shadow:var(--lab-elev-2);">
-                  ${cardStyle.ornamentsSvg}
-                  <div class="g-panel-content">
-                    <div class="g-card-top">
-                      <h4 class="g-card-title">항목 카드</h4>
-                      <span class="g-badge accent">강조</span>
-                    </div>
-                    <p class="g-body-copy">카드는 목록 항목이나 선택 옵션처럼 패널보다 한 단계 가벼운 컨테이너 역할을 합니다.</p>
-                    <div class="g-mono-line">+250 · 120 / 500</div>
-                  </div>
-                </div>
+                ${renderCardDemos(cardStyle.ornamentsSvg)}
               </div>
             `,
             `
@@ -691,7 +382,7 @@ export function renderInteractivePlaygroundHtml(
               <div class="lab-slot-stage-wrap" data-lab-slot-stage="1" ${itemPhaseAttrs}>
                 <div class="g-focus-travel-ring" data-lab-focus-ring="1" aria-hidden="true"></div>
                 <div class="lab-flex-row lab-slot-grid">
-                  ${renderSlotItems(pg.slotCount)}
+                  ${renderSlotDemos(pg.slotCount)}
                 </div>
               </div>
             `,
@@ -737,10 +428,7 @@ export function renderInteractivePlaygroundHtml(
                     </div>
                   </div>
 
-                  <label class="g-field">
-                    <span>비율 조절 <strong class="g-mono" data-lab-range-out="1">65%</strong></span>
-                    <input type="range" class="g-range" min="0" max="100" value="65" data-lab-range="1" />
-                  </label>
+                  ${renderSliderDemos()}
 
                   <label class="g-field">
                     <span>텍스트 입력</span>
@@ -749,13 +437,7 @@ export function renderInteractivePlaygroundHtml(
                 </div>
 
                 <div class="lab-form-stack">
-                  <div class="g-option-row">
-                    <div class="g-option-label">
-                      <strong>토글 스위치</strong>
-                      <small>ON/OFF 상태 전환</small>
-                    </div>
-                    <input type="checkbox" class="g-switch" checked />
-                  </div>
+                  ${renderToggleDemos(ds)}
                   <div class="g-option-row">
                     <div class="g-option-label">
                       <strong>체크박스 항목</strong>
@@ -797,11 +479,7 @@ export function renderInteractivePlaygroundHtml(
             `
               <div class="lab-two-col">
                 <div class="lab-form-stack">
-                  <div class="g-tabs" role="tablist">
-                    <button type="button" class="g-tab" data-lab-tab="catA" data-tab-idx="0" aria-pressed="true">카테고리 A</button>
-                    <button type="button" class="g-tab" data-lab-tab="catB" data-tab-idx="1" aria-pressed="false">카테고리 B</button>
-                    <button type="button" class="g-tab" data-lab-tab="catC" data-tab-idx="2" aria-pressed="false">카테고리 C</button>
-                  </div>
+                  ${renderTabDemos()}
                   <div class="g-tab-viewport">
                     <div class="g-tab-note" data-lab-tab-note="1" data-cur-idx="0">카테고리 A · 활성 항목 12건 (연속 클릭 시 즉시 방향 선회)</div>
                   </div>
@@ -849,8 +527,8 @@ export function renderInteractivePlaygroundHtml(
                     <h4 class="g-display-title">변경 사항을 적용할까요?</h4>
                     <p class="g-body-copy">현재 설정이 저장되며 이전 값으로 언제든 되돌릴 수 있습니다.</p>
                     <div class="lab-flex-row" style="margin-top:4px;">
-                      <button type="button" class="g-btn primary" data-lab-open-modal="1">실제 모달로 열기</button>
-                      <button type="button" class="g-btn ghost">취소</button>
+                      <button type="button" class="g-btn gdt-c-button-primary" data-lab-open-modal="1">실제 모달로 열기</button>
+                      <button type="button" class="g-btn gdt-c-button-ghost">취소</button>
                     </div>
                   </div>
                 </div>
@@ -904,23 +582,16 @@ export function renderInteractivePlaygroundHtml(
               <h4 class="g-display-title">모달 전환 · 분리막 테스트</h4>
               <p class="g-body-copy">배경 분리막(Scrim)의 어둡기·블러와 모달 진입(In)/퇴장(Out) 곡선, 그리고 모달 전용 사운드가 동시에 결합되어 재생됩니다.</p>
               <div class="lab-flex-row" style="margin-top:8px;justify-content:flex-end;">
-                <button type="button" class="g-btn ghost" data-lab-close-modal="1">닫기 (Out)</button>
-                <button type="button" class="g-btn primary" data-lab-close-modal="confirm">확인 적용</button>
+                <button type="button" class="g-btn gdt-c-button-ghost" data-lab-close-modal="1">닫기 (Out)</button>
+                <button type="button" class="g-btn gdt-c-button-primary" data-lab-close-modal="confirm">확인 적용</button>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <aside
-        class="lab-token-popover"
-        ${selectedGroup ? '' : 'hidden'}
-        aria-label="선택한 컴포넌트의 적용 토큰"
-      >
-        ${selectedGroup ? renderLabPopoverContent(ds, selectedGroup.id) : ''}
-      </aside>
-
-      ${editingPath ? renderSlideOverTokenDrawer(ds, editingPath) : ''}
+      ${renderTokenDock(ds, pg, editingPath)}
+      </div>
     </main>
   `;
 }

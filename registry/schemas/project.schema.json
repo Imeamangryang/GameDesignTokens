@@ -428,6 +428,49 @@
           },
           "notes": {
             "type": "string"
+          },
+          "sceneBackdrop": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "authoredDesign": {
+      "type": "object",
+      "description": "Tokens and parts made from the confirmed draft. tokenOverrides win over its tokens",
+      "required": [
+        "tokens",
+        "parts"
+      ],
+      "properties": {
+        "draftId": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": "object"
+        },
+        "parts": {
+          "type": "object",
+          "required": [
+            "html",
+            "css"
+          ],
+          "properties": {
+            "html": {
+              "type": "string"
+            },
+            "css": {
+              "type": "string"
+            },
+            "js": {
+              "type": "string"
+            },
+            "fontImports": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         }
       }

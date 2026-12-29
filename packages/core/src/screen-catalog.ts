@@ -640,6 +640,7 @@ export function getProjectPlannedScreens(
       category: normalizeScreenCategory(item.category),
       layer: item.layer || 'menu',
       ...(item.notes ? { notes: item.notes } : {}),
+      ...(item.sceneBackdrop ? { sceneBackdrop: true } : {}),
     });
   }
 
@@ -668,6 +669,28 @@ export function syncProjectPlannedScreens(
 ): void {
   spec.plannedScreens = nextScreens;
   spec.selectedScreens = nextScreens.map((s) => s.id);
+}
+
+/** Portable screen IDs must also be usable as file names on Windows. */
+export function portableScreenId(id: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,127}$/.test(id || '') || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(id)) {
+    throw new Error('화면 ID는 영문 소문자와 숫자, 하이픈으로 작성하고 Windows 예약 이름을 피하세요.');
+  }
+  return id;
+}
+
+/** Replace the plan, preserving existing metadata, including screens awaiting their first mockup. */
+export function setScreenPlan(spec: ProjectCompositionSpec, registry: GdtRegistry, ids: string[]): void {
+  const existing = new Map(getProjectPlannedScreens(spec, registry).map((p) => [p.id, p]));
+  const next = [...new Set(ids.map((id) => id.trim()))].map((id) => {
+    portableScreenId(id);
+    const screen = registry.screens[id];
+    return existing.get(id) ?? (screen ? {
+      id, name: screen.name, catalogId: findCatalogScreen(id)?.id ?? 'custom',
+      category: normalizeScreenCategory(screen.category), layer: screen.layer,
+    } : { ...createPlannedScreenFromCatalog(id, new Set()), id });
+  });
+  syncProjectPlannedScreens(spec, next);
 }
 
 /** Screens registered in the project that do not yet have an authored mockup in gdt-workspace/screens/ */

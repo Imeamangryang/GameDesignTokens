@@ -474,6 +474,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -542,6 +543,10 @@
   background: var(--st-accent-soft);
   color: var(--st-accent);
   font-weight: 600;
+}
+
+.gdt-confirm-draft {
+  white-space: nowrap;
 }
 
 /* Abbreviated Live Component Preview Board */

@@ -8,4 +8,6 @@ contextBridge.exposeInMainWorld('gdtDesktop', {
   saveExportFile: (defaultName, content) =>
     ipcRenderer.invoke('gdt:save-export-file', { defaultName, content }),
   openHandoffFolder: () => ipcRenderer.invoke('gdt:open-handoff-folder'),
+  captureFeedbackPicture: (request) => ipcRenderer.invoke('gdt:capture-feedback', request),
+  captureFeedbackAfter: (request) => ipcRenderer.invoke('gdt:capture-feedback-after', request),
 });

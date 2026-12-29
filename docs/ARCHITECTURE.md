@@ -79,7 +79,8 @@
   2. **엔진 차이 안내**: 엔진 코드를 만드는 대신 "값을 옮겨도 달라지는 지점"과 다루는 법을 가이드에 고정 문구로 싣는다(간격 2).
   3. **검수 판정표 + 결함 분류 (`defectClass`)**: 허용 차이와 불합격 파손을 나눠, 사람이 직접 조작하는 검수에 기준을 주고 허용 차이에 수정 비용을 쓰지 않게 한다(간격 3).
   4. **토큰 성숙도 감사 (`gdt audit`)**: 참조 방향(comp → sys → ref), 값 이름 토큰, 화면의 원시값 참조, 미사용·화면 전용 커스텀 토큰, 행동 계약·넘침 정책 적용률을 기준표로 판정한다.
-  5. **진행 방식 권장**: 한 화면씩, 계열 첫 화면 확인 후 확장, 같은 원인 2회면 부품·토큰 수정 — 가이드 README에 싣는다.
+  5. **화면 HTML이 이식의 기준**: 다시 구현할 때의 기준은 `screens/<id>.html`이다. 가이드는 이 파일을 가리키며, 추측한 내용을 적지 않는다.
+  6. **진행 방식 권장**: 한 화면씩, 계열 첫 화면 확인 후 확장, 같은 원인 2회면 부품·토큰 수정 — 가이드 README에 싣는다.
 
 ---
 
@@ -104,14 +105,16 @@ flowchart TD
 
     Pillars --> Engine
 
-    subgraph Surfaces["동등한 양대 활용 인터페이스"]
-        Studio["Interactive Studio (Web + Tauri v2 Desktop)<br/>취향 탐색 · 목업/흐름 조작 · 인게임 배경 시뮬레이터 · 타임라인 피드백"]
-        Agent["Agent-First Interface (`gdt` CLI · `SKILL.md` · MCP Server)<br/>프로그램 없이 자연어 탐색 · 조합 · 목업/커스텀 · 피드백 반영 · 핸드오프"]
+    subgraph Surfaces["같은 파일을 고치는 동등한 인터페이스"]
+        Studio["Studio 페이지 (데스크탑 프로그램 · 일반 브라우저)<br/>시안 · 토큰과 부품 · 화면 고르기 · 화면 목업과 피드백"]
+        Agent["대화 중인 AI (CLI · 채팅 앱 + `SKILL.md` · `gdt` · MCP)<br/>말로 받은 요청과 페이지의 클릭을 받아 작업"]
+        Chat["폴더에 접근할 수 없는 채팅 앱<br/>화면 HTML을 첨부하고 돌려받아 저장"]
     end
 
     Engine <--> Studio
     Engine <--> Agent
     Studio <-->|"로컬 워크스페이스 실시간 파일 공유 (API 키 불필요)"| Agent
+    Chat <-->|"screens/&lt;id&gt;.html"| Agent
 
     subgraph Downstream["출력 계층 (엔진 어댑터 없음)"]
         Handoff["Handoff Pack<br/>(Resolved Tokens + Screen/Flow Spec + Recipes)"]
@@ -132,12 +135,21 @@ flowchart TD
 - **과학적 기반 + 직관적 조작의 결합**:
   - 내부 색 연산은 **OKLCH 지각 균일 색공간**을 사용하여 어떤 테마나 AI 커스텀에서도 등급·속성·상태 색의 명도 대비와 색각 보정(`ΔE_OK` 거리 보장 + 아이콘/패턴 이중 부호화)이 깨지지 않는다.
   - 사용자와 AI 앞단에는 **5대 Vibe Macro (`sharpness`, `ornamentDensity`, `motionWeight`, `juiceIntensity`, `audioWarmth`)**와 **조화 검증 프리셋 축 (`Palette`, `Frame & Ornament`, `Typography`, `Motion & Physics`, `Synth Audio`, `Form-Factor Ergonomics`)**을 노출하여 실패 없는 취향 구성을 보장한다.
+- **값은 토큰, 구조는 정의**:
+  - 레시피·클립·화면은 무엇이 어떤 순서로 있는지를 적은 **정의**이고, 그 안의 시간·커브·색·시차는 모두 **토큰 참조**다. 테마를 바꾸면 구조는 그대로 두고 값만 바뀐다.
+  - 움직임은 두 층이다. **클립**(`motion.clip.*`, 속성별 `tracks`)은 여러 화면이 함께 쓰는 동작 하나이고, **레시피**(`SituationRecipe`)는 클립에 효과와 소리를 묶는다. `@gdt/core`가 합성할 때 클립을 키프레임으로 굽고, `resolveRecipeTiming`이 레시피 시간을 테마 값으로 계산한다. 작성 규칙은 [`conventions.md` 5절](conventions.md)에 있다.
 - **고퀄리티 시청각 손맛(Juice) 원자**:
   - **모션 물리**: 연타 인터럽트 시 속도를 보존하는 해석적 스프링(`responseMs`, `dampingRatio`), 4단 안무(`anticipation → impact → hitstop → followThrough`), 픽셀/프레임 스텝(`pixelSnap`, `scaleSteps`), 시간 도메인(`unscaledUI | hitstopAware | worldScaled`).
   - **감각 예산**: 다중 타격 시 과부하를 막는 `Trauma^2` 흔들림 모델 및 동시 발화 감쇠(`concurrencyPolicy`).
   - **3레이어 절차적 신스 오디오**: 외부 음원 파일 없이 전 장르 질감(디지털 블립, 크리스탈 공명, 금속 타격, 종이/카드 마찰, 나무/세라믹 핍, SF 필터 스윕)을 합성하는 `Transient + Body(파형/FM) + Tail(필터/딜레이)` 패치 규격.
 
 ### 3.2 게임 화면 목업 & 흐름 구조 (`ScreenSpec` & `FlowGraph`)
+- **화면 원본은 HTML 파일 하나 (`screens/<id>.html`)**:
+  - Studio 페이지, CLI 에이전트, 채팅 앱이 모두 이 파일을 고친다. 편집본을 꺼내고 반영하는 단계나 별도의 화면 JSON은 두지 않는다.
+  - 화면 정보와 행동 계약(`gdt-screen`), CSS(`gdt-screen-css`), 마크업(`gdt-stage-root`), 스크립트(`gdt-screen-js`)는 사람과 에이전트가 고친다. 토큰(`gdt-tokens`)과 실행 도우미(`gdt-runtime`)는 GDT가 생성하므로 직접 고치지 않는다.
+  - 토큰의 원본은 `gdt.project.json`이고, 토큰이 바뀌면 GDT가 화면 파일의 `gdt-tokens`를 갱신한다.
+  - Studio가 읽은 뒤 다른 도구가 파일을 바꿨다면 Studio의 나중 저장은 반영하지 않고 `gdt-workspace/screen-conflicts/`에 보관한다. 파일을 직접 쓰는 경우에는 이 확인이 없다.
+  - 화면은 Studio 페이지에서 본다. 검토용 HTML 페이지를 따로 만들지 않고, `mockups/share/`에는 `gdt share`가 만든 공유용 사본만 둔다. 예전 `gdt-workspace/screens/<id>.json`은 읽을 수 있고, `gdt html`이 HTML로 변환한다. 노드 트리로만 만든 화면은 JSON으로 남는다.
 - **게임 네이티브 레이아웃 & 조형 프리미티브**:
   - 일반 배치: `SafeZone`, `Overlay`, `Stack(Auto/Fill/Fixed)`, `Grid`, `ScrollView`
   - 게임 특화 배치: `ArcFan`(카드 핸드), `RadialWheel`(원형 휠), `NodeGraph`(분기 맵/스킬트리), `PerspectiveTilt`(2.5D 입체 기울기), `AnchorSockets`(장비 실루엣), `WorldFloatingLayer`(월드 투영 HUD)
@@ -156,10 +168,20 @@ flowchart TD
   - **Before / After 리플레이 승인**: AI 수정 항목(`needs_review`) 클릭 시 해당 타임라인 구간으로 즉시 점프해 이전 스냅샷과 현재 결과를 원키 토글로 비교·승인.
 
 ### 3.4 AI 에이전트 인터페이스 (`CLI` · `Agent Skill` · `MCP`)
+- **흐름은 하나, 작업하는 AI만 다르다**:
+  - CLI, 채팅 앱, 데스크탑 프로그램이 모두 **시안 → 토큰과 부품 → 화면 고르기 → 화면 목업** 순서로 진행한다. 데스크탑 프로그램의 웹 UI(`studio/dist`)를 일반 브라우저에서도 그대로 쓴다.
+  - 페이지의 버튼은 항상 같은 작업을 시작한다. 데스크탑에서는 설치된 AI CLI가, `gdt studio`로 연 페이지에서는 `대화 중인 AI`가 그 작업을 맡는다.
+  - 대화 중인 AI는 `gdt next`로 일을 받고 `gdt done`으로 마친다. 일마다 목표, 재료, 결과 저장 형식이 담긴 작업 폴더(`gdt-workspace/.work/`)를 받는다. 토큰과 부품, 화면은 만드는 방법을 정해 주지 않는다.
+  - 시안은 어느 AI가 맡아도 같은 과정을 거친다: 요청과 참고 이미지에서 스타일 분석 → 참고 이미지의 UI 부분 자르기 → 시안 4개를 따로 만들기 → 각각 렌더해 참고 이미지와 비교하고 고치기. 시안 4개와 교정 4개는 서로 독립된 일이라 한꺼번에 나눠 주고, `gdt done`은 id를 여러 개 받는다.
+  - `gdt drafts / refine / pick / screens / make / revise / show`는 페이지의 버튼과 같은 함수를 실행한다. 그래서 말로 하든 눌러서 하든 결과가 같다.
+  - 서버(`studio/electron/studio-server.cjs`)는 이 컴퓨터에서 온 요청만 받는다. 작업 대기열은 `chat-agent.cjs`가 맡고, 서버와 대기열은 시안이나 화면의 내용을 모른다.
 - **GUI 없이도 100% 동일한 파워 (`Patch.gg` 스타일 Agent-First)**:
-  - `gdt recommend "<게임 분위기·장르 설명>"`: 장르 블루프린트 및 조화 프리셋 조합 추천.
+  - `gdt recommend "<게임 분위기·장르 설명>"`: 시안 대신 준비된 프리셋으로 시작할 때 쓰는 장르 블루프린트 및 조화 프리셋 조합 추천.
   - `gdt compose` / `gdt tweak`: 베이스 테마·축·Vibe 매크로·세부 토큰 합성 및 수정.
   - `gdt scaffold`: 선택한 화면 세트 및 `FlowGraph` 목업 생성.
+  - `gdt screen <id>`: 계획한 화면의 시작 파일 생성, 또는 기존 화면의 경로와 검사 결과 출력.
+  - `gdt html`: 모든 `screens/*.html`의 토큰 갱신과 검사. 오류가 있으면 종료 코드 1. 다른 페이지는 만들지 않는다.
+  - `gdt share <id>`: 리소스를 포함한 공유용 단일 HTML 생성.
   - `gdt validate`: 하드코딩 리터럴 차단, 명도 대비/색각 거리, 감각 위계 역전, 포커스 도달성, 넘침 정책, 토큰 계층·이름, 행동 계약 자동 검사.
   - `gdt audit`: 토큰 성숙도 기준표와 등급(`mature / developing / immature`).
   - `gdt feedback list / review / resolve`: 미해결 피드백 조회 및 수정 결과 기록.
@@ -185,6 +207,7 @@ GameDesignTokens/
 │   ├── core/                      # 취향 매칭, Vibe 매크로·프리셋 합성, 참조 해결, Zero-Literal 린터, 피드백 엔진 (@gdt/core)
 │   ├── director/                  # 결정론적 MasterClock, 스프링 물리, 시드 파티클, Trauma, 타임라인 스크러버 (@gdt/director)
 │   ├── renderer-web/              # 게임 토폴로지·벡터 장식 렌더러 + Canvas/WebGL 이펙트 + 3층 WebAudio 신스 (@gdt/renderer-web)
+│   ├── workspace/                 # 화면 HTML 파일의 형식 · 읽기 · 저장 · 토큰 갱신 · 충돌 보관 (@gdt/workspace)
 │   ├── cli/                       # 헤드리스 `gdt` CLI — AI 에이전트 및 로컬 자동화 (@gdt/cli)
 │   ├── mcp/                       # 점진적 컨텍스트 공개 MCP 서버 (@gdt/mcp)
 │   └── handoff/                   # 핸드오프 번들 · 엔진 중립 구현 가이드 · 토큰 값 참고 파일 생성기 (엔진 어댑터 없음)

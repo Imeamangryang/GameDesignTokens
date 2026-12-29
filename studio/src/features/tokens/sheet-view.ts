@@ -18,12 +18,12 @@ import {
   type GameShapeValue,
   type GameSurfaceValue,
   type MotionAccessibilityValue,
-  type MotionClipValue,
   type MotionFeedbackValue,
   type MotionInputProfileValue,
   type MotionLoopValue,
   type MotionPhaseValue,
   type MotionTransitionValue,
+  type SituationRecipe,
   type SpringPhysicsValue,
 } from '@gdt/schema';
 import { icon } from '../../icons.js';
@@ -39,7 +39,9 @@ import {
   shapeInlineCss,
   surfacePatternCss,
 } from '../../shared/token-style.js';
+import { renderClipGalleryHtml } from './clip-gallery-view.js';
 import { renderSlideOverTokenDrawer } from './drawer-view.js';
+import { renderRecipeGalleryHtml } from './recipe-gallery-view.js';
 
 export type CoreTokenSectionId =
   | `core-${CoreTokenPillarId}`
@@ -65,6 +67,7 @@ export const CORE_TOKEN_SECTIONS: ReadonlyArray<{
 
 export interface TokenSheetRenderOptions {
   ds: ResolvedDesignSystem;
+  recipes: Record<string, SituationRecipe>;
   activeSection: CoreTokenSectionId;
   editingTokenPath: string | null;
 }
@@ -970,7 +973,11 @@ function renderSpringSparklineSvg(sp: SpringPhysicsValue, strokeHex: string): st
   `;
 }
 
-function renderMotionSection(ds: ResolvedDesignSystem, editingPath: string | null): string {
+function renderMotionSection(
+  ds: ResolvedDesignSystem,
+  recipes: Record<string, SituationRecipe>,
+  editingPath: string | null
+): string {
   const motionWeight = ds.spec.vibeMacros?.motionWeight ?? 0.5;
   const activePresetId =
     motionWeight <= 0.34 ? 'snappy' : motionWeight >= 0.68 ? 'weighty' : 'balanced';
@@ -980,6 +987,7 @@ function renderMotionSection(ds: ResolvedDesignSystem, editingPath: string | nul
   const borderDefault = getColorHex(ds, 'color.border.default', '#64748b');
   const accentHex = getColorHex(ds, 'color.accent.primary', '#38bdf8');
   const textHex = getColorHex(ds, 'color.text.primary', '#f8fafc');
+  const galleryColors = { canvasHex, cardBg, accentHex, textHex };
   const safety = auditMotionSafety(ds);
 
   const feelPresets = [
@@ -1437,58 +1445,9 @@ function renderMotionSection(ds: ResolvedDesignSystem, editingPath: string | nul
         </div>
       </div>
 
-      <div class="gdt-subblock">
-        <div class="gdt-subblock-head">
-          <h3>마이크로 모션 클립 (Micro-Motion Clips · 엔진 공용 키프레임)</h3>
-        </div>
-        <div class="gdt-four-col-grid">
-          ${Object.entries(ds.tokens)
-            .filter(([, entry]) => entry.type === 'motion.clip')
-            .map(([path, entry]) => {
-              const cl = entry.resolvedValue as MotionClipValue;
-              const isEditing = editingPath === path;
-              const isOverridden = path in ds.spec.tokenOverrides;
-              const clipKey = path.replace(/^motion\.clip\./, '');
-              const cycleMs = cl.durationMs + (cl.iterations === 0 ? (cl.restIntervalMs ?? 0) : 0);
-              const labelMap: Record<string, string> = {
-                hoverLift: '호버 부상',
-                pressRecoil: '눌림 반동',
-                rejectShake: '거절 흔들림',
-                attentionPop: '주목 팝',
-                sheenSweep: '광택 스윕',
-                floatIdle: '부유 대기',
-                glowBreath: '발광 호흡',
-                focusPulse: '포커스 맥동',
-              };
-              const label = labelMap[clipKey] ?? clipKey;
-              return `
-                <div class="gdt-specimen-box gdt-phase-card ${isEditing ? 'editing' : ''}">
-                  <div class="gdt-phase-stage" style="background:${canvasHex};">
-                    <div
-                      class="gdt-phase-sample"
-                      data-clip-box="${escapeHtml(path)}"
-                      style="background:${cardBg};border:1px solid ${accentHex};color:${textHex};overflow:hidden;position:relative;"
-                    >
-                      <span>${escapeHtml(label)}</span>
-                    </div>
-                  </div>
-                  <div class="gdt-phase-actions">
-                    <button type="button" class="gdt-mini-replay" data-replay-clip="${escapeHtml(path)}">${icon('play', 11)} 재생</button>
-                    <button type="button" class="gdt-mini-edit" data-edit-token="${escapeHtml(path)}">편집${isOverridden ? ' ·' : ''}</button>
-                  </div>
-                  <div class="gdt-token-meta">
-                    <div class="row1">
-                      <strong>${escapeHtml(label)}</strong>
-                      <code>${cl.domain}</code>
-                    </div>
-                    <code>${cl.trigger} · ${cycleMs}ms · ${cl.keyframes?.length ?? 0}kf</code>
-                  </div>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
+      ${renderClipGalleryHtml(ds, editingPath, galleryColors)}
+
+      ${renderRecipeGalleryHtml(ds, recipes, galleryColors)}
 
       <div class="gdt-two-col-layout">
         <div class="gdt-subblock">
@@ -1629,8 +1588,8 @@ function renderAudioSection(ds: ResolvedDesignSystem): string {
 }
 
 export function renderTokenSystemSheetHtml(opts: TokenSheetRenderOptions): string {
-  const { ds, activeSection, editingTokenPath } = opts;
-  const overrideCount = Object.keys(ds.spec.tokenOverrides).length;
+  const { ds, recipes, activeSection, editingTokenPath } = opts;
+  const overrideCount = ds.tokenEdits.length;
 
   return `
     <div class="gdt-sheet-shell ${editingTokenPath ? 'drawer-open' : ''}">
@@ -1667,7 +1626,7 @@ export function renderTokenSystemSheetHtml(opts: TokenSheetRenderOptions): strin
           ${renderSurfaceSection(ds, editingTokenPath)}
           ${renderSpacingSection(ds, editingTokenPath)}
           ${renderLayerSection(ds, editingTokenPath)}
-          ${renderMotionSection(ds, editingTokenPath)}
+          ${renderMotionSection(ds, recipes, editingTokenPath)}
           ${renderAudioSection(ds)}
         </div>
       </main>

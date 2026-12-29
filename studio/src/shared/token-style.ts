@@ -1,4 +1,4 @@
-import { linearRgbToOklab, srgbChannelToLinear, type FlatTokenEntry, type ResolvedDesignSystem } from '@gdt/core';
+import { linearRgbToOklab, mergeComponentStyle, srgbChannelToLinear, type FlatTokenEntry, type ResolvedDesignSystem } from '@gdt/core';
 import {
   isTokenRef,
   type CompiledColor,
@@ -292,6 +292,14 @@ export function formatTokenValueSummary(ds: ResolvedDesignSystem, path: string):
     return {
       previewHtml: `<span class="tok-mini-badge">CLP</span>`,
       valueLabel: `${cl.trigger} · ${cl.domain} · ${cycle}ms · ${cl.keyframes?.length ?? 0}kf`,
+      aliasLabel,
+    };
+  }
+  if (entry.type === 'component.style') {
+    const states = mergeComponentStyle(ds.tokens, entry.path)?.states ?? {};
+    return {
+      previewHtml: `<span class="tok-mini-badge">CMP</span>`,
+      valueLabel: `상태 ${Object.keys(states).length}종 · ${Object.keys(states).join(' / ')}`,
       aliasLabel,
     };
   }

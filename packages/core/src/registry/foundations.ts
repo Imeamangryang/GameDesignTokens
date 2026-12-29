@@ -10,8 +10,12 @@ import type {
   SoundEventSpec,
   TokenTree,
 } from '@gdt/schema';
+import { PURPOSE_CLIPS } from './clips/index.js';
+import { COMPONENT_STYLES } from './components/index.js';
 
 export const CORE_TOKENS: TokenTree = {
+  component: COMPONENT_STYLES,
+
   /* ==========================================================================
    * PILLAR 01: COLOR & SURFACE STACK (OKLCH)
    * ========================================================================== */
@@ -1045,6 +1049,7 @@ export const CORE_TOKENS: TokenTree = {
         },
         $description: '포커스 맥동 클립 — 선택·집중 대상의 외곽선 주목도를 유지하는 루프',
       },
+      ...PURPOSE_CLIPS,
     },
   },
 

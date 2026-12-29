@@ -11,6 +11,7 @@
   "dependencies": {
     "@gdt/schema": "*",
     "@gdt/core": "*",
-    "@gdt/handoff": "*"
+    "@gdt/handoff": "*",
+    "@gdt/workspace": "*"
   }
 }

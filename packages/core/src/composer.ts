@@ -32,6 +32,8 @@ import {
   type VibeMacros,
 } from '@gdt/schema';
 import { compileOklchColor } from './color.js';
+import { bakeComponentStyles, withoutComponentStyle } from './component-styles.js';
+import { bakeMotionClipTracks, resolveClipMacroScales, withoutClipTracks } from './motion-tracks.js';
 import { resolveTokenTier } from './tiers.js';
 import { applyDesignTaste, DEFAULT_DESIGN_TASTE, synthesizeTastePatch } from './taste.js';
 
@@ -48,6 +50,8 @@ export interface FlatTokenEntry {
 export interface ResolvedDesignSystem {
   spec: ProjectCompositionSpec;
   tokens: Record<string, FlatTokenEntry>;
+  /** Paths of `tokenOverrides` that can be reset, as listTokenEdits returns them */
+  tokenEdits: string[];
   compiledColors: Record<string, CompiledColor>;
   synthPatch: SynthPatchSpec;
   ergonomics: ErgonomicsProfile;
@@ -252,11 +256,10 @@ function applyVibeMacrosToTokens(
       entry.resolvedValue = ip;
     } else if (entry.type === 'motion.clip') {
       const cl = cloneDeep(val as MotionClipValue);
-      const scale = weightDelta >= 0 ? lerp(1, 1.3, weightDelta) : lerp(1, 0.76, -weightDelta);
+      const { durationScale: scale, juiceScale: jScale } = resolveClipMacroScales(m);
       const minDur = cl.iterations === 0 ? 360 : 60;
       cl.durationMs = Math.max(minDur, Math.round(cl.durationMs * scale));
       if (cl.domain === 'spatial' && Array.isArray(cl.keyframes)) {
-        const jScale = juiceDelta >= 0 ? lerp(1, 1.25, juiceDelta) : lerp(1, 0.65, -juiceDelta);
         cl.keyframes = cl.keyframes.map((kf) => ({
           ...kf,
           ...(typeof kf.translateX === 'number'
@@ -311,11 +314,21 @@ function readLegacyPatch(registry: GdtRegistry, spec: ProjectCompositionSpec): S
   return registry.axes[spec.axes?.audio ?? '']?.synthPatch ?? Object.values(registry.synthPatches)[0];
 }
 
-/** Composes all layers, resolves {alias} references with cycle detection, and compiles perceptual colors */
-export function composeDesignSystem(
-  registry: GdtRegistry,
-  spec: ProjectCompositionSpec
-): ResolvedDesignSystem {
+/** Lays flat path -> value deltas (e.g. {"color.accent.primary": {l: 0.7, c: 0.18, h: 30}}) over the tokens below */
+function applyTokenLayer(flatNodes: Record<string, TokenNode>, layer: Record<string, unknown> = {}): void {
+  for (const [path, value] of Object.entries(layer)) {
+    if (flatNodes[path]) {
+      flatNodes[path] = isTokenNode(value)
+        ? { ...flatNodes[path], ...cloneDeep(value) }
+        : { ...flatNodes[path], $value: cloneDeep(value) as never };
+    } else if (isTokenNode(value)) {
+      flatNodes[path] = cloneDeep(value);
+    }
+  }
+}
+
+/** The tokens `tokenOverrides` lie on */
+function readBaseNodes(registry: GdtRegistry, spec: ProjectCompositionSpec): Record<string, TokenNode> {
   const foundation: TokenTree = {};
   mergeTokenTrees(foundation, registry.coreTokens);
   const legacy = Boolean(spec.axes && !spec.taste);
@@ -331,19 +344,35 @@ export function composeDesignSystem(
     applyDesignTaste(flatNodes, { ...DEFAULT_DESIGN_TASTE, ...spec.taste });
   }
 
-  // Apply flat delta overrides (e.g. {"color.accent.primary": {l: 0.7, c: 0.18, h: 30}})
-  for (const [tokenPath, overrideVal] of Object.entries(spec.tokenOverrides ?? {})) {
-    if (flatNodes[tokenPath]) {
-      flatNodes[tokenPath] = isTokenNode(overrideVal)
-        ? { ...flatNodes[tokenPath], ...cloneDeep(overrideVal) }
-        : {
-            ...flatNodes[tokenPath],
-            $value: cloneDeep(overrideVal) as never,
-          };
-    } else if (isTokenNode(overrideVal)) {
-      flatNodes[tokenPath] = cloneDeep(overrideVal);
-    }
-  }
+  applyTokenLayer(flatNodes, spec.authoredDesign?.tokens);
+  return flatNodes;
+}
+
+/** All layers laid over each other, with references left as written. Unlike composing, it cannot fail on one. */
+export function readTokenNodes(registry: GdtRegistry, spec: ProjectCompositionSpec): Record<string, TokenNode> {
+  const nodes = readBaseNodes(registry, spec);
+  applyTokenLayer(nodes, spec.tokenOverrides);
+  return nodes;
+}
+
+function editsOver(base: Record<string, TokenNode>, overrides: Record<string, unknown> = {}): string[] {
+  return Object.keys(overrides).filter((path) => Object.hasOwn(base, path) || !isTokenNode(overrides[path]));
+}
+
+/** Paths of `tokenOverrides` that change a token lying below. A whole node on a path of its own defines a token instead. */
+export function listTokenEdits(registry: GdtRegistry, spec: ProjectCompositionSpec): string[] {
+  return editsOver(readBaseNodes(registry, spec), spec.tokenOverrides);
+}
+
+/** Composes all layers, resolves {alias} references with cycle detection, and compiles perceptual colors */
+export function composeDesignSystem(
+  registry: GdtRegistry,
+  spec: ProjectCompositionSpec
+): ResolvedDesignSystem {
+  const legacy = Boolean(spec.axes && !spec.taste);
+  const flatNodes = readBaseNodes(registry, spec);
+  const tokenEdits = editsOver(flatNodes, spec.tokenOverrides);
+  applyTokenLayer(flatNodes, spec.tokenOverrides);
 
   const resolved: Record<string, FlatTokenEntry> = {};
   const visiting = new Set<string>();
@@ -359,7 +388,7 @@ export function composeDesignSystem(
         throw new Error(`Unresolved token reference '${val}' in '${originPath}'`);
       }
       visiting.add(refPath);
-      const out = resolveValue(target.$value, refPath);
+      const out = resolveValue(withoutComponentStyle(target.$type, withoutClipTracks(target.$value)), refPath);
       visiting.delete(refPath);
       return out;
     }
@@ -383,7 +412,7 @@ export function composeDesignSystem(
       path,
       type: node.$type,
       rawValue: node.$value,
-      resolvedValue: resolveValue(node.$value, path),
+      resolvedValue: resolveValue(withoutComponentStyle(node.$type, withoutClipTracks(node.$value)), path),
       description: node.$description,
       tier: resolveTokenTier(path, node.$tier),
     };
@@ -466,6 +495,8 @@ export function composeDesignSystem(
       }
     }
   }
+  bakeMotionClipTracks(resolved, spec);
+  bakeComponentStyles(resolved);
 
   // Compile all colors & semantic.dual colors through perceptual OKLCH + CVD pipeline
   const compiledColors: Record<string, CompiledColor> = {};
@@ -501,6 +532,7 @@ export function composeDesignSystem(
   return {
     spec: cloneDeep(spec),
     tokens: resolved,
+    tokenEdits,
     compiledColors,
     synthPatch,
     ergonomics,

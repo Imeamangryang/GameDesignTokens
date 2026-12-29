@@ -1,0 +1,426 @@
+/**
+ * @gdt/studio — An installed Chrome or Edge, driven over the DevTools protocol
+ * Gives the few Electron objects a capture needs (app, session, BrowserWindow), so hosts without Electron can run the
+ * same capture code.
+ *
+ * Owns: finding the browser, its process and temporary profile, the protocol, the Electron-shaped adapter.
+ * Must not know: what is captured, or which requests are allowed (the session's handler decides).
+ */
+const { execFileSync, spawn } = require('node:child_process');
+const { existsSync, mkdtempSync, readdirSync, rmSync } = require('node:fs');
+const { rm } = require('node:fs/promises');
+const { homedir, tmpdir } = require('node:os');
+const { delimiter, join } = require('node:path');
+const { openRequestGate } = require('./request-gate.cjs');
+
+const START_TIMEOUT_MS = 20000;
+/** The browser stays open between the captures of one task, then goes away by itself */
+const IDLE_CLOSE_MS = 60000;
+
+const FLAGS = [
+  '--headless=new',
+  '--remote-debugging-pipe',
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--disable-background-networking',
+  '--disable-component-update',
+  '--disable-default-apps',
+  '--disable-extensions',
+  // Chrome keeps a page like the sandboxed frame from every loopback address; the session's handler decides instead
+  '--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets',
+  '--disable-sync',
+  '--force-device-scale-factor=1',
+  '--mute-audio',
+  // Every request goes through the gate, loopback addresses and WebRTC included
+  '--proxy-bypass-list=<-loopback>',
+  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+];
+
+function findInstalledBrowser() {
+  const env = process.env;
+  let candidates;
+  if (process.platform === 'win32') {
+    const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
+    candidates = ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe'].flatMap((path) =>
+      roots.map((root) => join(root, path))
+    );
+  } else if (process.platform === 'darwin') {
+    candidates = [
+      'Google Chrome.app/Contents/MacOS/Google Chrome',
+      'Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      'Chromium.app/Contents/MacOS/Chromium',
+    ].flatMap((path) => [join('/Applications', path), join(homedir(), 'Applications', path)]);
+  } else {
+    const dirs = [...(env.PATH || '').split(delimiter).filter(Boolean), '/opt/google/chrome', '/opt/microsoft/msedge'];
+    const names = ['google-chrome', 'google-chrome-stable', 'chrome', 'microsoft-edge', 'microsoft-edge-stable', 'msedge', 'chromium', 'chromium-browser'];
+    candidates = names.flatMap((name) => dirs.map((dir) => join(dir, name)));
+  }
+  return candidates.find((path) => existsSync(path)) ?? null;
+}
+
+/** Profiles of hosts that were killed before they could clean up; the folder name carries the host's process id */
+async function removeAbandonedProfiles() {
+  for (const name of readdirSync(tmpdir())) {
+    const hostPid = Number(/^gdt-capture-(\d+)-/.exec(name)?.[1]);
+    if (!hostPid) continue;
+    try {
+      process.kill(hostPid, 0);
+    } catch (err) {
+      if (err.code === 'ESRCH') await rm(join(tmpdir(), name), { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+/** One browser process with a profile of its own. `send` and `listen` address a page by its protocol session id */
+function launchBrowser(executable, proxyAddress) {
+  const profile = mkdtempSync(join(tmpdir(), `gdt-capture-${process.pid}-`));
+  const child = spawn(executable, [...FLAGS, `--proxy-server=http://${proxyAddress}`, `--user-data-dir=${profile}`, 'about:blank'], {
+    stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  const [, , , input, output] = child.stdio;
+  const pending = new Map();
+  const listeners = new Map();
+  let nextId = 0;
+  let gone = null;
+
+  const fail = (message) => {
+    if (gone) return;
+    gone = new Error(message);
+    for (const { reject } of pending.values()) reject(gone);
+    pending.clear();
+  };
+  const exited = new Promise((done) => {
+    child.once('exit', done);
+    child.once('error', done);
+  });
+  child.once('exit', () => fail('캡처용 브라우저가 종료되었습니다'));
+  child.once('error', (err) => fail(`캡처용 브라우저를 실행하지 못했습니다: ${err.message}`));
+  input.on('error', () => fail('캡처용 브라우저와 연결이 끊어졌습니다'));
+  output.on('error', () => fail('캡처용 브라우저와 연결이 끊어졌습니다'));
+
+  // Messages are JSON, each ended by a NUL byte
+  let chunks = [];
+  output.on('data', (chunk) => {
+    let start = 0;
+    for (let end = chunk.indexOf(0); end !== -1; end = chunk.indexOf(0, start)) {
+      const text = Buffer.concat([...chunks, chunk.subarray(start, end)]).toString('utf8');
+      chunks = [];
+      start = end + 1;
+      const message = JSON.parse(text);
+      if (message.id === undefined) {
+        listeners.get(message.sessionId)?.(message.method, message.params);
+        continue;
+      }
+      const waiting = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) waiting?.reject(new Error(message.error.message));
+      else waiting?.resolve(message.result);
+    }
+    chunks.push(chunk.subarray(start));
+  });
+
+  const send = (method, params = {}, sessionId = undefined) =>
+    new Promise((resolve, reject) => {
+      if (gone) return reject(gone);
+      const id = (nextId += 1);
+      pending.set(id, { resolve, reject });
+      input.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
+    });
+
+  const killTree = () => {
+    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+    try {
+      if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      else child.kill('SIGKILL');
+    } catch {
+      // It ended by itself in the meantime
+    }
+  };
+  // The browser's helper processes hold the profile for a moment after it ends, so removing it takes a few tries
+  const onHostExit = () => {
+    killTree();
+    for (let tries = 0; tries < 15; tries += 1) {
+      try {
+        rmSync(profile, { recursive: true, force: true });
+        return;
+      } catch {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      }
+    }
+  };
+  process.once('exit', onHostExit);
+
+  let closing = null;
+  const close = () => {
+    closing ??= (async () => {
+      child.ref();
+      send('Browser.close').catch(() => {});
+      const timer = setTimeout(killTree, 5000);
+      await exited;
+      clearTimeout(timer);
+      process.removeListener('exit', onHostExit);
+      await rm(profile, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 }).catch((err) =>
+        console.warn(`[gdt] 캡처용 임시 폴더를 지우지 못했습니다: ${profile} (${err.message})`)
+      );
+    })();
+    return closing;
+  };
+  // A waiting browser must not keep the host process alive; work in progress holds a timer of its own
+  for (const handle of [child, input, output]) handle.unref();
+
+  return {
+    close,
+    send,
+    isGone: () => Boolean(gone),
+    listen: (sessionId, listener) => listeners.set(sessionId, listener),
+    unlisten: (sessionId) => listeners.delete(sessionId),
+  };
+}
+
+/** The message Electron reports for the same console call */
+function consoleText(args) {
+  return args
+    .map((arg) => ('value' in arg ? String(arg.value) : String(arg.description ?? arg.type).replace(/\n\s+at [\s\S]*$/, '')))
+    .join(' ');
+}
+
+/** A page, and every frame the browser moved into a process of its own */
+class CapturePage {
+  constructor(browser, { width, height }) {
+    this.browser = browser;
+    this.sessions = new Set();
+    this.contexts = new Map();
+    this.childFrames = [];
+    this.handlers = new Map();
+    this.destroyed = false;
+    this.opened = this.open(width, height);
+    this.opened.catch(() => {});
+  }
+
+  async open(width, height) {
+    const { targetId } = await this.browser.send('Target.createTarget', { url: 'about:blank' });
+    this.targetId = targetId;
+    if (this.destroyed) return this.closeTarget();
+    const { sessionId } = await this.browser.send('Target.attachToTarget', { targetId, flatten: true });
+    this.sessionId = sessionId;
+    await this.attach(sessionId);
+    await this.send('Page.enable');
+    await this.resize(width, height);
+  }
+
+  send(method, params, sessionId = this.sessionId) {
+    return this.browser.send(method, params, sessionId);
+  }
+
+  /** Set up before the frame may run its scripts, so no error slips past */
+  async attach(sessionId) {
+    this.sessions.add(sessionId);
+    this.browser.listen(sessionId, (method, params) => this.onEvent(sessionId, method, params));
+    await Promise.all([
+      this.send('Runtime.enable', {}, sessionId),
+      this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId),
+    ]);
+  }
+
+  onEvent(sessionId, method, params) {
+    const quietly = (promise) => promise.catch(() => {});
+    if (method === 'Target.attachedToTarget') {
+      quietly(this.attach(params.sessionId)).then(() =>
+        quietly(this.send('Runtime.runIfWaitingForDebugger', {}, params.sessionId))
+      );
+    } else if (method === 'Target.detachedFromTarget') {
+      this.sessions.delete(params.sessionId);
+      this.browser.unlisten(params.sessionId);
+    } else if (method === 'Page.frameAttached' && params.parentFrameId === this.targetId) {
+      this.childFrames.push(params.frameId);
+    } else if (method === 'Page.loadEventFired') {
+      this.emit('load');
+    } else if (method === 'Runtime.executionContextCreated') {
+      const { id, auxData } = params.context;
+      if (auxData?.isDefault) this.contexts.set(auxData.frameId, { sessionId, contextId: id });
+    } else if (method === 'Runtime.exceptionThrown') {
+      const { text, exception } = params.exceptionDetails;
+      this.emit('console-message', { message: [text, exception && consoleText([exception])].filter(Boolean).join(' ') });
+    } else if (method === 'Runtime.consoleAPICalled') {
+      this.emit('console-message', { message: consoleText(params.args) });
+    }
+  }
+
+  emit(name, event) {
+    this.handlers.get(name)?.(event);
+  }
+
+  resize(width, height) {
+    return this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  }
+
+  async load(url) {
+    await this.opened;
+    const loaded = new Promise((done) => this.handlers.set('load', done));
+    const { errorText } = await this.send('Page.navigate', { url });
+    if (errorText) throw new Error(errorText);
+    await loaded;
+  }
+
+  async evaluate(expression, frameId = this.targetId) {
+    const context = this.contexts.get(frameId);
+    if (!context) throw new Error('화면 프레임을 찾지 못했습니다');
+    const { result, exceptionDetails } = await this.send(
+      'Runtime.evaluate',
+      { expression, contextId: context.contextId, awaitPromise: true, returnByValue: true },
+      context.sessionId
+    );
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  }
+
+  async picture({ x, y, width, height }) {
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 1 } });
+    return Buffer.from(data, 'base64');
+  }
+
+  closeTarget() {
+    return this.browser.send('Target.closeTarget', { targetId: this.targetId }).catch(() => {});
+  }
+
+  destroy() {
+    this.destroyed = true;
+    for (const sessionId of this.sessions) this.browser.unlisten(sessionId);
+    if (this.targetId) void this.closeTarget();
+  }
+}
+
+/** The parts of Electron's BrowserWindow that the captures use. Pictures are already in CSS pixels, so resize is a no-op */
+function createWindowClass(openPage) {
+  return class HeadlessWindow {
+    constructor(options) {
+      const page = openPage(options);
+      const frame = (frameId) => ({ executeJavaScript: (code) => page.evaluate(code, frameId) });
+      this.page = page;
+      this.webContents = {
+        mainFrame: {
+          get frames() {
+            return page.childFrames.map(frame);
+          },
+        },
+        // Muted by a flag; popups and permissions are refused by the sandboxed frame and the headless browser
+        setAudioMuted() {},
+        setWindowOpenHandler() {},
+        on: (name, handler) => page.handlers.set(name, handler),
+        executeJavaScript: (code) => page.evaluate(code),
+        capturePage: async (rect) => {
+          const png = await page.picture(rect);
+          const image = { isEmpty: () => png.length === 0, resize: () => image, toPNG: () => png };
+          return image;
+        },
+      };
+    }
+
+    loadURL(url) {
+      return this.page.load(url);
+    }
+
+    setContentSize(width, height) {
+      this.page.resize(width, height).catch(() => {});
+    }
+
+    isDestroyed() {
+      return this.page.destroyed;
+    }
+
+    destroy() {
+      this.page.destroy();
+    }
+  };
+}
+
+/** The part of Electron's session that the captures use: one handler, which answers at once */
+function createSession() {
+  let handler = (_details, done) => done({ cancel: true });
+  return {
+    webRequest: {
+      onBeforeRequest(next) {
+        handler = next;
+      },
+    },
+    setPermissionRequestHandler() {},
+    allows(details) {
+      let canceled = true;
+      handler(details, ({ cancel }) => {
+        canceled = cancel;
+      });
+      return !canceled;
+    },
+  };
+}
+
+function createHeadlessBrowser(executable) {
+  let browser = null;
+  let gate = null;
+  /** Captures run one at a time, so the newest page's session decides about every request */
+  let session = createSession();
+  let queue = Promise.resolve();
+  let idleTimer = null;
+
+  const start = async () => {
+    if (browser && !browser.isGone()) return;
+    await close();
+    void removeAbandonedProfiles();
+    gate = await openRequestGate((details) => session.allows(details));
+    browser = launchBrowser(executable, gate.address);
+    let timer;
+    try {
+      await Promise.race([
+        browser.send('Browser.getVersion'),
+        new Promise((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('캡처용 브라우저가 응답하지 않습니다')), START_TIMEOUT_MS);
+        }),
+      ]);
+    } catch (err) {
+      await close();
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const close = async () => {
+    clearTimeout(idleTimer);
+    const closing = browser;
+    browser = null;
+    gate?.close();
+    gate = null;
+    await closing?.close();
+  };
+
+  return {
+    electron: {
+      app: { isReady: () => Boolean(browser) && !browser.isGone() },
+      session: { fromPartition: createSession },
+      BrowserWindow: createWindowClass((options) => {
+        session = options.webPreferences.session;
+        return new CapturePage(browser, options);
+      }),
+    },
+    /** Runs `work` with the browser open, one at a time */
+    use(work) {
+      const run = async () => {
+        clearTimeout(idleTimer);
+        try {
+          await start();
+          return await work();
+        } finally {
+          idleTimer = setTimeout(() => void close(), IDLE_CLOSE_MS);
+          idleTimer.unref();
+        }
+      };
+      const next = queue.then(run);
+      queue = next.catch(() => {});
+      return next;
+    },
+    close,
+  };
+}
+
+module.exports = { createHeadlessBrowser, findInstalledBrowser };

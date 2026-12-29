@@ -69,6 +69,8 @@ export interface FeedbackSnapshot {
   relevantTokenValues: Record<string, unknown>;
   /** Optional lightweight cropped SVG/Canvas data URL for multimodal AI inspection */
   cropDataUrl?: string;
+  /** Workspace-relative PNG of the target, e.g. 'ui-feedback-pictures/<itemId>-before.png' */
+  picturePath?: string;
 }
 
 export interface FeedbackResolution {

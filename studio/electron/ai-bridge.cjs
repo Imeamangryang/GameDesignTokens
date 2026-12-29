@@ -1,7 +1,7 @@
 /**
  * @gdt/studio — Shared Local AI CLI Runner & External MCP Setup Bridge
  * Used by both Electron desktop main.cjs and Vite dev server so local AI CLIs
- * (claude, codex, gemini) and external MCP agents work identically in dev and .exe.
+ * (claude, codex, gemini through agy) and external MCP agents work identically in dev and .exe.
  */
 
 const { execFileSync, spawn } = require('node:child_process');
@@ -17,10 +17,17 @@ const {
 } = require('node:fs');
 const { homedir, tmpdir } = require('node:os');
 const { basename, dirname, extname, join, resolve } = require('node:path');
+const { CHAT_CLI, WAITING_LABEL, chatWorkRoot, runWithChatAgent } = require('./chat-agent.cjs');
+const { buildAgyArgs, buildAgyInput, createAgyReader } = require('./antigravity-cli.cjs');
+const { MAX_SOURCE_CHARS, runScreenWorkspaceTask } = require('./screen-workspace.cjs');
+const { runDesignWorkspaceTask } = require('./design-workspace.cjs');
+const { MISSING_CHECKER_WARNING } = require('./token-values.cjs');
+const { mockups, readScreens } = require('./workspace-files.cjs');
 
 let visualHelpers = {
   cropReferenceRegions: null,
   captureSpecimenPng: null,
+  captureScreen: null,
 };
 
 function setVisualHelpers(helpers) {
@@ -31,6 +38,16 @@ function setVisualHelpers(helpers) {
   if (typeof helpers.captureSpecimenPng === 'function') {
     visualHelpers.captureSpecimenPng = helpers.captureSpecimenPng;
   }
+  if (typeof helpers.captureScreen === 'function') {
+    visualHelpers.captureScreen = helpers.captureScreen;
+  }
+}
+
+/** The AI of the user's conversation, or null in a host it cannot reach */
+let chatAgent = null;
+
+function setChatAgent(agent) {
+  chatAgent = agent;
 }
 
 const CLI_DEFS = [
@@ -50,9 +67,11 @@ const CLI_DEFS = [
   },
   {
     id: 'gemini',
-    label: 'Gemini CLI',
-    bin: 'gemini',
-    winFallbacks: [],
+    label: 'Gemini (Antigravity CLI)',
+    bin: 'agy',
+    winFallbacks: [
+      join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'agy', 'bin', 'agy.exe'),
+    ],
   },
 ];
 
@@ -63,6 +82,7 @@ function findExecutable(bin, winFallbacks = []) {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 3000,
+      windowsHide: true,
     });
     const lines = out
       .split(/\r?\n/)
@@ -86,7 +106,7 @@ function findExecutable(bin, winFallbacks = []) {
 }
 
 function detectLocalClis() {
-  return CLI_DEFS.map((def) => {
+  const clis = CLI_DEFS.map((def) => {
     const commandPath = findExecutable(def.bin, def.winFallbacks);
     return {
       id: def.id,
@@ -95,6 +115,7 @@ function detectLocalClis() {
       commandPath: commandPath || undefined,
     };
   });
+  return chatAgent ? [{ ...CHAT_CLI, available: true }, ...clis] : clis;
 }
 
 function getAppConfigDir(explicitUserDataDir) {
@@ -128,8 +149,8 @@ function resolveMcpSetup(workspaceDir, appRootDir, userDataDir) {
 
   // 1. Packaged .exe bundled single-file MCP server -> copy to persistent userData path
   const bundledMcp = resolve(appRootDir, 'mcp', 'gdt-mcp.cjs');
-  const devMcp = resolve(appRootDir, 'packages', 'mcp', 'dist', 'server.js');
-  const parentDevMcp = resolve(appRootDir, '..', 'packages', 'mcp', 'dist', 'server.js');
+  const devMcp = resolve(appRootDir, 'packages', 'mcp', 'dist', 'portable.mjs');
+  const parentDevMcp = resolve(appRootDir, '..', 'packages', 'mcp', 'dist', 'portable.mjs');
 
   let mcpServerPath = devMcp;
   if (existsSync(bundledMcp)) {
@@ -145,6 +166,9 @@ function resolveMcpSetup(workspaceDir, appRootDir, userDataDir) {
     } catch {
       mcpServerPath = bundledMcp;
     }
+  } else if (existsSync(resolve(appRootDir, 'portable.mjs'))) {
+    // The downloaded skill keeps the server next to its other scripts
+    mcpServerPath = resolve(appRootDir, 'portable.mjs');
   } else if (existsSync(devMcp)) {
     mcpServerPath = devMcp;
   } else if (existsSync(parentDevMcp)) {
@@ -233,7 +257,7 @@ function killChildProcess(child) {
 
 function cancelActiveAiTasks(jobId = null) {
   if (jobId) canceledJobIds.add(jobId);
-  let count = 0;
+  let count = chatAgent?.cancel(jobId) ?? 0;
   for (const entry of activeChildren) {
     if (jobId && entry.jobId && entry.jobId !== jobId) continue;
     entry.canceled = true;
@@ -252,7 +276,6 @@ function formatElapsedKo(ms) {
 
 function detectStreamSectionLabel(text) {
   if (!text) return null;
-  if (text.includes('<<<JS>>>')) return 'JS 인터랙션 작성 중';
   if (text.includes('<<<CSS>>>')) return 'CSS 스타일 작성 중';
   if (text.includes('<<<HTML>>>')) return 'HTML 구조 작성 중';
   if (text.includes('<<<META>>>')) return '화면 메타 작성 중';
@@ -268,14 +291,29 @@ function spawnCliCommand(
   timeoutMs = 240000,
   effort = null,
   onProgress = null,
-  jobId = null
+  jobId = null,
+  /** Prepared folder the CLI may read and edit. Without it the CLI answers in one turn from an empty folder. */
+  agentDir = null,
+  /** 'create' or 'review', told to the chat agent */
+  stage = 'create'
 ) {
+  if (cliId === CHAT_CLI.id) {
+    return runWithChatAgent(chatAgent, {
+      prompt: promptText,
+      workspaceDir,
+      imagePaths,
+      agentDir,
+      jobId,
+      stage,
+      onProgress: ({ elapsedMs }) => onProgress?.({ detail: formatElapsedKo(elapsedMs), elapsedMs }),
+    });
+  }
   return new Promise((resolvePromise) => {
     const startMs = Date.now();
     const isCmd = /\.(cmd|bat)$/i.test(commandPath);
-    // Run inside an isolated empty temp directory so Claude/Codex never spend time
+    // Single-turn tasks run inside an isolated empty temp directory so Claude/Codex never spend time
     // loading project CLAUDE.md, git history, or exploring workspace files.
-    const tempDir = mkdtempSync(join(tmpdir(), `gdt-${cliId}-`));
+    const tempDir = agentDir || mkdtempSync(join(tmpdir(), `gdt-${cliId}-`));
     let codexOutFile = null;
 
     const validImages = (Array.isArray(imagePaths) ? imagePaths : []).filter(
@@ -283,6 +321,7 @@ function spawnCliCommand(
     );
 
     let args = [];
+    let stdinText = promptText;
     if (cliId === 'claude') {
       args = [
         '-p',
@@ -296,7 +335,10 @@ function spawnCliCommand(
       if (effort) {
         args.push('--effort', effort);
       }
-      if (validImages.length > 0) {
+      if (agentDir) {
+        // File tools only, no shell or network; acceptEdits auto-approves edits in the prepared folder
+        args.push('--tools', 'Read,Write,Edit,Glob,Grep', '--permission-mode', 'acceptEdits');
+      } else if (validImages.length > 0) {
         args.push('--tools', 'Read', '--allowedTools', 'Read');
         const readDirs = new Set();
         const wsCustomDir = resolve(workspaceDir, 'gdt-workspace');
@@ -321,7 +363,7 @@ function spawnCliCommand(
         '--skip-git-repo-check',
         '--ephemeral',
         '--sandbox',
-        'read-only',
+        agentDir ? 'workspace-write' : 'read-only',
         '--json',
         '-c',
         'approval_policy="never"',
@@ -331,30 +373,27 @@ function spawnCliCommand(
       if (effort) {
         args.push('-c', `model_reasoning_effort="${effort}"`);
       }
+      if (agentDir && process.platform === 'win32') {
+        // --ignore-user-config drops the user's Windows sandbox choice, and without one Codex refuses every write
+        args.push('-c', 'windows.sandbox="unelevated"');
+      }
       for (const img of validImages) {
         args.push('-i', img);
       }
       args.push('-');
     } else if (cliId === 'gemini') {
-      if (validImages.length > 0) {
-        const atRefs = [];
-        for (let i = 0; i < validImages.length; i++) {
-          const ext = extname(validImages[i]).toLowerCase() || '.png';
-          const localName = `img-${i + 1}${ext}`;
-          try {
-            copyFileSync(validImages[i], join(tempDir, localName));
-            atRefs.push(`@${localName}`);
-          } catch {
-            // Skip unreadable image
-          }
-        }
-        const promptArg = atRefs.length > 0
-          ? `Inspect ${atRefs.join(' ')} carefully in exact order, then follow all instructions provided on stdin and output ONLY the requested format.`
-          : 'Follow the instructions provided on stdin and output only the requested format.';
-        args = ['-p', promptArg];
-      } else {
-        args = ['-p', 'Follow the instructions provided on stdin and output only the requested format.'];
+      // In a prepared folder the brief names the pictures, as it does for Claude
+      const attached = agentDir ? [] : validImages;
+      const imageNames = attached.map((path, i) => `img-${i + 1}${extname(path).toLowerCase() || '.png'}`);
+      try {
+        attached.forEach((path, i) => copyFileSync(path, join(tempDir, imageNames[i])));
+      } catch (err) {
+        rmSync(tempDir, { recursive: true, force: true });
+        resolvePromise({ ok: false, error: `레퍼런스 이미지를 읽지 못했습니다: ${err.message}`, durationMs: 0 });
+        return;
       }
+      args = buildAgyArgs({ canWrite: Boolean(agentDir) });
+      stdinText = buildAgyInput(promptText, imageNames);
     } else {
       try {
         rmSync(tempDir, { recursive: true, force: true });
@@ -386,17 +425,18 @@ function spawnCliCommand(
     let claudeAssistantText = '';
     let claudeResultText = '';
     let claudeErrorText = '';
+    const agy = createAgyReader();
     let lastProgressAt = 0;
     let latestDetail = 'AI 세션 시작 중';
 
     // Idle watchdog resets whenever CLI streams output/events; safety ceiling prevents infinite zombies
     const idleTimeoutMs = Math.max(180000, timeoutMs);
-    const maxTotalTimeoutMs = Math.max(1200000, idleTimeoutMs * 2);
+    const maxTotalTimeoutMs = agentDir ? 2700000 : Math.max(1200000, idleTimeoutMs * 2);
     let idleTimer = null;
 
     const cleanup = () => {
       activeChildren.delete(tracker);
-      if (tempDir) {
+      if (!agentDir) {
         try {
           rmSync(tempDir, { recursive: true, force: true });
         } catch {
@@ -417,7 +457,7 @@ function spawnCliCommand(
           ? claudeStreamedText.length || claudeResultText.length
           : cliId === 'codex'
             ? codexLastMessage.length
-            : stdout.length;
+            : agy.run.text.length;
       try {
         onProgress({
           detail: `${latestDetail} · ${formatElapsedKo(elapsedMs)}`,
@@ -470,7 +510,7 @@ function spawnCliCommand(
       if (!trimmed.startsWith('{')) return;
       try {
         const ev = JSON.parse(trimmed);
-        if (ev.type === 'system') {
+        if (ev.type === 'system' && (!ev.subtype || ev.subtype === 'init')) {
           emitProgress('AI 세션 연결됨', true);
         } else if (ev.type === 'stream_event' && ev.event) {
           const se = ev.event;
@@ -479,6 +519,9 @@ function spawnCliCommand(
               emitProgress('AI 추론 중', true);
             } else if (se.content_block?.type === 'text') {
               emitProgress('응답 작성 시작', true);
+            } else if (se.content_block?.type === 'tool_use') {
+              const writes = ['Write', 'Edit'].includes(se.content_block.name);
+              emitProgress(writes ? '화면 파일 작성 중' : '기존 작업물 살펴보는 중', true);
             }
           } else if (se.type === 'content_block_delta' && se.delta) {
             if (se.delta.type === 'thinking_delta') {
@@ -531,6 +574,10 @@ function spawnCliCommand(
           const item = ev.item;
           if (item?.type === 'reasoning') {
             emitProgress('AI 추론 중');
+          } else if (item?.type === 'file_change') {
+            emitProgress('화면 파일 작성 중', true);
+          } else if (item?.type === 'command_execution') {
+            emitProgress('기존 작업물 살펴보는 중', true);
           } else if (item?.type === 'agent_message' && typeof item.text === 'string') {
             codexLastMessage = item.text;
             const secLabel = detectStreamSectionLabel(item.text);
@@ -550,24 +597,33 @@ function spawnCliCommand(
       }
     };
 
+    const handleAgyJsonLine = (trimmed) => {
+      const happened = agy.readLine(trimmed);
+      if (happened === 'start') emitProgress('AI 세션 연결됨', true);
+      else if (happened === 'write') emitProgress('화면 파일 작성 중', true);
+      else if (happened === 'read') emitProgress('기존 작업물 살펴보는 중', true);
+      else if (happened === 'end') emitProgress('응답 수신 완료', true);
+      else if (happened === 'text') {
+        const kb = Math.max(1, Math.round(Buffer.byteLength(agy.run.text, 'utf8') / 1024));
+        emitProgress(`${detectStreamSectionLabel(agy.run.text) || '응답 작성 중'} (${kb}KB)`);
+      }
+    };
+    const handleJsonLine = { claude: handleClaudeJsonLine, codex: handleCodexJsonLine, gemini: handleAgyJsonLine }[cliId];
+
+    // A letter can be split over two chunks
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       const str = String(chunk);
       stdout += str;
       resetIdleWatchdog();
 
-      if (cliId === 'claude' || cliId === 'codex') {
-        jsonLineBuf += str;
-        const lines = jsonLineBuf.split(/\r?\n/);
-        jsonLineBuf = lines.pop() || '';
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          if (cliId === 'claude') handleClaudeJsonLine(trimmed);
-          else handleCodexJsonLine(trimmed);
-        }
-      } else {
-        const secLabel = detectStreamSectionLabel(stdout) || '응답 수신 중';
-        emitProgress(`${secLabel} (${Math.max(1, Math.round(stdout.length / 1024))}KB)`);
+      jsonLineBuf += str;
+      const lines = jsonLineBuf.split(/\r?\n/);
+      jsonLineBuf = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed) handleJsonLine(trimmed);
       }
     });
     child.stderr.on('data', (chunk) => {
@@ -582,10 +638,7 @@ function spawnCliCommand(
         finish({ ok: false, canceled: true, error: 'AI 요청이 사용자에 의해 취소되었습니다.' });
         return;
       }
-      if ((cliId === 'claude' || cliId === 'codex') && jsonLineBuf.trim()) {
-        if (cliId === 'claude') handleClaudeJsonLine(jsonLineBuf.trim());
-        else handleCodexJsonLine(jsonLineBuf.trim());
-      }
+      if (jsonLineBuf.trim()) handleJsonLine(jsonLineBuf.trim());
       let outputText = stdout.trim();
       if (cliId === 'claude') {
         outputText = (claudeResultText || claudeAssistantText || claudeStreamedText || stdout).trim();
@@ -599,14 +652,19 @@ function spawnCliCommand(
             // Keep parsed stdout
           }
         }
+      } else if (cliId === 'gemini') {
+        outputText = agy.run.text.trim();
       }
-      if (code !== 0 || (cliId === 'claude' && claudeErrorText && !outputText)) {
+      const isCutOff = cliId === 'gemini' && !agy.run.ended;
+      if (code !== 0 || agy.run.error || isCutOff || (cliId === 'claude' && claudeErrorText && !outputText)) {
         finish({
           ok: false,
           error:
             claudeErrorText ||
             codexErrorText ||
+            agy.run.error ||
             stderr.trim() ||
+            (isCutOff && 'Gemini의 답이 끝나기 전에 끊겼습니다.') ||
             outputText.replace(/\s+/g, ' ').slice(0, 220) ||
             `${cliId} CLI가 종료 코드 ${code}로 실패했습니다. 터미널에서 로그인 상태를 확인해 주세요.`,
         });
@@ -615,8 +673,10 @@ function spawnCliCommand(
       finish({ ok: true, rawText: outputText, stderr: stderr.trim() });
     });
 
+    // A CLI that quits at once breaks the pipe; 'close' reports why it quit
+    child.stdin.on('error', () => {});
     try {
-      child.stdin.write(promptText, 'utf8');
+      child.stdin.write(stdinText, 'utf8');
       child.stdin.end();
     } catch (err) {
       finish({ ok: false, error: `stdin 전송 실패: ${err.message}` });
@@ -696,6 +756,12 @@ const DRAFT_SLOTS = [
 ];
 
 function buildCliImageInstruction(cliId, imageCount) {
+  // The AI of the conversation works with its own tools: it opens the images and saves its answer as a file
+  if (cliId === CHAT_CLI.id) {
+    return imageCount <= 0
+      ? 'There are no images for this work.'
+      : 'VISION RULE: The images listed under IMAGES above are files. Open EVERY filePath that is not already attached and directly inspect the actual UI chrome pixels in every image before answering.';
+  }
   if (imageCount <= 0) {
     return 'TOOL RULE: Do NOT run any tools or shell commands; respond immediately in a single turn.';
   }
@@ -1136,138 +1202,6 @@ Return ONLY valid JSON:
 }`;
 }
 
-function buildScreenMockupPrompt(payload) {
-  const {
-    screenPlan,
-    plannedScreens = [],
-    conceptStyleReference = null,
-    existingScreen = null,
-    openFeedback = [],
-    overallNote = '',
-    dsTokenSummary = {},
-  } = payload || {};
-
-  const styleRefBlock = conceptStyleReference
-    ? [
-        `Title: ${conceptStyleReference.title || '(Stage 01 Confirmed Draft)'}`,
-        conceptStyleReference.rationale ? `Rationale: ${conceptStyleReference.rationale}` : '',
-        conceptStyleReference.fontImports?.length
-          ? `Font Imports: ${JSON.stringify(conceptStyleReference.fontImports)}`
-          : '',
-        conceptStyleReference.styleContract
-          ? `Stage 01 Confirmed UI Style Contract (OBEY border stacks, materiality, component recipes, and forbiddenAntiPatterns):\n${formatContractForPrompt(conceptStyleReference.styleContract).slice(0, 3500)}`
-          : '',
-        conceptStyleReference.previewHtml
-          ? `Stage 01 Component Specimen HTML (carry forward ONLY the visual framing, borders, bevels, gloss, button/tab/gauge styling — compose layout strictly for TARGET SCREEN):\n${String(conceptStyleReference.previewHtml).slice(0, 3500)}`
-          : '',
-        conceptStyleReference.previewCss
-          ? `Stage 01 Component Specimen CSS:\n${String(conceptStyleReference.previewCss).slice(0, 3500)}`
-          : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
-    : '(No Stage 01 HTML reference; derive visual craft from the Game Concept & Design System Tokens below)';
-
-  const existingBlock = existingScreen
-    ? existingScreen.customHtml
-      ? [
-          `Existing Screen ID: ${existingScreen.id} (${existingScreen.name})`,
-          `Existing Acts: ${JSON.stringify(existingScreen.acts || [])}`,
-          `Existing FontImports: ${JSON.stringify(existingScreen.fontImports || [])}`,
-          `--- EXISTING HTML ---\n${String(existingScreen.customHtml).slice(0, 24000)}`,
-          `--- EXISTING CSS ---\n${String(existingScreen.customCss || '').slice(0, 20000)}`,
-          existingScreen.customJs
-            ? `--- EXISTING JS ---\n${String(existingScreen.customJs).slice(0, 20000)}`
-            : '--- EXISTING JS ---\n(none)',
-        ].join('\n')
-      : '(Existing screen uses legacy layout; upgrade it cleanly to a rich 1600x900 HTML/CSS/SVG/JS mockup)'
-    : '(New screen from scratch)';
-
-  return `You are a Principal Game UI Art Director & Front-End Engineer building a shipped-game-quality, fully interactive 16:9 (1600x900px) Game UI screen mockup that renders inside an isolated 1600x900 sandboxed iframe.
-Do NOT run any tools or shell commands; respond immediately in a SINGLE turn using the exact delimited raw block format below (NO JSON string escaping for HTML/CSS/JS!).
-
-TARGET SCREEN:
-${JSON.stringify(screenPlan, null, 2)}
-
-OTHER PLANNED SCREENS (use their exact "id" in data-nav-target="..." ONLY on buttons meant to navigate to another screen):
-${plannedScreens.length ? JSON.stringify(plannedScreens) : '(none)'}
-
-STAGE 01 CONFIRMED VISUAL STYLE DNA:
-${styleRefBlock}
-
-LIVE DESIGN SYSTEM TOKENS (bind these via CSS var(--gdt-...) so Stage 02/03 token edits re-theme this screen live):
-${JSON.stringify(dsTokenSummary, null, 2)}
-
-CSS CUSTOM PROPERTIES & REUSABLE CHOREOGRAPHY AVAILABLE ON :root (1600x900 viewport):
-- Colors & Opacity: var(--gdt-color-surface-canvas), var(--gdt-color-surface-panel), var(--gdt-color-surface-panel-glass), var(--gdt-color-surface-card), var(--gdt-color-surface-elevated), var(--gdt-color-surface-inset), var(--gdt-color-surface-hud-backplate), var(--gdt-color-accent-primary), var(--gdt-color-accent-secondary), var(--gdt-color-accent-positive), var(--gdt-color-accent-warning), var(--gdt-color-accent-danger), var(--gdt-color-text-primary), var(--gdt-color-text-secondary), var(--gdt-color-text-on-accent), var(--gdt-color-border-subtle), var(--gdt-color-border-default), var(--gdt-color-border-focus), var(--gdt-opacity-disabled), var(--gdt-opacity-muted), var(--gdt-opacity-subtle), var(--gdt-opacity-overlay)
-- Typography & Ergonomics: var(--gdt-font-display), var(--gdt-font-ui), var(--gdt-font-mono), var(--gdt-font-size-xs..2xl), var(--gdt-font-weight-heading), var(--gdt-font-weight-body), var(--gdt-line-height-tight|normal|relaxed), var(--gdt-letter-spacing-tight|normal|wide), var(--gdt-safe-margin-top|end|bottom|start), var(--gdt-min-hit-target)
-- Shape, Surface & Spacing: var(--gdt-radius-panel), var(--gdt-radius-card), var(--gdt-radius-button), var(--gdt-radius-badge), var(--gdt-stroke-width), var(--gdt-bottom-lip), var(--gdt-glass-blur), var(--gdt-sheen-intensity), var(--gdt-spacing-xs..xl), var(--gdt-control-sm|md|lg)
-- Layer, Elevation & Scrim: var(--gdt-layer-hud|panel|floating|modal|toast|tooltip|critical), var(--gdt-elevation-0..4), var(--gdt-scrim-light|medium|heavy-bg), var(--gdt-scrim-light|medium|heavy-blur)
-- Interaction 5-State Deltas: var(--gdt-interaction-{hover|pressed|focused|selected|disabled}-{scale|offset-y|opacity|brightness|saturation|ring-width|ring-offset|glow})
-- Motion (In / Out / Loop / Springs / Micro-Clips): var(--gdt-duration-instant|fast|normal|deliberate|dramatic), var(--gdt-easing-smooth|snappy|overshoot|exit-in), var(--gdt-motion-spring-{spatial-fast|spatial-default|spatial-slow|effects-fast|effects-default|productive|expressive}-{settling-ms|curve}), var(--gdt-motion-{in|out}-{panel|modal|item}-{duration|easing|offset-y|scale|stagger}), var(--gdt-motion-loop-{ambient|focus|attention}-{period|cycle|amplitude|easing}), var(--gdt-motion-transition-{lateral-peer|hierarchical-push|shared-container|overlay-modal}-{overlap|travel|scale-delta})
-- Pre-injected Token-Compiled CSS Utility Classes (Engine-Agnostic): .gdt-anim-in-panel, .gdt-anim-in-modal, .gdt-anim-in-item, .gdt-anim-loop-ambient, .gdt-anim-loop-focus, .gdt-anim-loop-attention, .gdt-clip-hover-lift, .gdt-clip-press-recoil, .gdt-clip-reject-shake, .gdt-clip-attention-pop, .gdt-clip-sheen-sweep, .gdt-clip-float-idle, .gdt-clip-glow-breath, .gdt-clip-focus-pulse
-
-EXISTING SCREEN (if revising, refine surgically while preserving strong visual craft):
-${existingBlock}
-
-OPEN COMPONENT & CHOREOGRAPHY FEEDBACK TO RESOLVE:
-${openFeedback.length ? JSON.stringify(openFeedback, null, 2) : '(none)'}
-
-OVERALL SCREEN REVISION NOTE:
-${overallNote || '(none)'}
-
-SHIPPED-GAME CRAFT, UX CHOREOGRAPHY & FUNCTIONAL COMPLETENESS STANDARDS:
-1. **PURE UI ON ACHROMATIC BACKDROP — ZERO GAME-WORLD BACKGROUNDS (CRITICAL)**:
-   - The Studio renders a clean neutral achromatic backdrop behind the 1600x900 viewport so designers can inspect the UI itself with zero visual noise.
-   - Keep \`html, body, #gdt-stage-root\` and any outermost 1600x900 stage wrapper strictly \`background: transparent\`!
-   - NEVER draw scenic game-world backgrounds, skies, landscapes, starfields, colored full-screen gradient backdrops, spotlights, vignettes, or floating atmospheric particles.
-   - Put 100% of your craft into the **actual UI windows, panels, frames, HUD clusters, controls, cards, typography, and inline SVG icons** seated cleanly over the transparent canvas.
-2. **Role-Driven Composition & Control Craft (NO Fixed Layout Blueprints)**:
-   - Choose the composition, proportions, and hierarchy freely to fit TARGET SCREEN's exact role, summary, notes, and layer (NEVER force a cookie-cutter template across different screens).
-   - If layer is "hud" or "overlay", arrange crisp perimeter HUD clusters respecting \`var(--gdt-safe-margin-*)\` over the transparent central viewport.
-   - If layer is "menu", "modal", or "dialogue", compose cohesive windows/panels with balanced hierarchy, \`var(--gdt-elevation-*)\` depth, \`var(--gdt-layer-*)\` z-ordering, and diverse tactile controls matched to the screen's functions (custom sliders with filled tracks, toggles, \`< value >\` steppers, floating dropdowns, segmented tabs, selectable cards/slots, custom scrollbars, keycap hints, live status/inspector readouts where functionally useful).
-3. **Token-Driven UX Choreography (\`In / Loop / Out\`, \`motion.clip.*\`, & Zero Hardcoded CSS Motion)**:
-   - Bind interactive controls' \`:hover\`, \`:active\`, \`:focus-visible\`, selected, and \`:disabled\` states directly to \`var(--gdt-interaction-*)\` and \`var(--gdt-opacity-disabled)\`, and ALWAYS drive CSS \`transition\` / \`animation\` timings with \`var(--gdt-duration-*)\` or \`var(--gdt-motion-spring-*-settling-ms)\` + \`var(--gdt-motion-spring-*-curve)\` (NEVER hardcode raw \`0.2s\`/\`180ms\` literals or unregistered raw \`@keyframes\`).
-   - Use the pre-injected engine-agnostic utility classes (\`.gdt-anim-in-*\`, \`.gdt-anim-loop-*\`, \`.gdt-clip-hover-lift\`, \`.gdt-clip-press-recoil\`, \`.gdt-clip-reject-shake\`, \`.gdt-clip-attention-pop\`, \`.gdt-clip-sheen-sweep\`, \`.gdt-clip-float-idle\`, \`.gdt-clip-glow-breath\`, \`.gdt-clip-focus-pulse\`) so every micro-animation stays synced with Design Tokens, Reduced Motion, and Unreal/Unity/Godot export:
-     * **In**: Entry transitions on main panels/modals and staggered list/grid items (\`animation-delay: calc(var(--idx) * var(--gdt-motion-in-item-stagger, 36ms))\`).
-     * **Loop (Autonomous)**: Subtle continuous motion where functionally meaningful — e.g., active selection focus halo (\`loop.focus\` / \`.gdt-clip-focus-pulse\`), unread/pending attention (\`loop.attention\` / \`.gdt-clip-attention-pop\`), or gentle ambient sheen/breathing (\`.gdt-clip-sheen-sweep\` / \`.gdt-clip-glow-breath\`) — strictly <= 3Hz (XAG 118) and respecting \`prefers-reduced-motion\`.
-     * **Out / Modal Scrim**: Any overlay/dialog uses \`var(--gdt-scrim-medium-bg)\`, \`backdrop-filter: blur(var(--gdt-scrim-medium-blur))\`, and \`var(--gdt-layer-modal)\`.
-   - These real token-driven animations are inspected and frame-scrubbed directly by Studio's Feedback Mode!
-4. **100% Populated Interactive Experience via <<<JS>>> (ZERO EMPTY TABS, ZERO DEAD CONTROLS)**:
-   - Write clean, self-contained vanilla JavaScript in <<<JS>>> (runs inside an isolated IIFE after DOM load) using compact structured JS data + DOM rendering/event delegation.
-   - EVERY tab, category, filter, selectable item/row, slider, stepper, toggle, dropdown, search/sort control, and in-screen dialog MUST be 100% populated and genuinely interactive!
-   - Switching ANY tab MUST render a full, functional set of items/controls for that tab (NEVER leave secondary tabs empty or stubbed).
-   - Interactions should live-update detail/inspector views, dirty/unsaved/apply/reset state, counters, or in-screen toast/confirmation overlays (NEVER use browser alert()/confirm()/prompt() or external network fetch()).
-5. **Style-Only Reference + Genre-Neutral Functional Korean UI (CRITICAL)**:
-   - Carry forward ONLY the visual art direction (palette, framing, bevels, gloss, gradients, typography, corner silhouettes, shadows, micro-ornaments) from Stage 01 & conceptPrompt.
-   - Use clear, realistic **genre-neutral functional Korean UI terminology** appropriate to TARGET SCREEN's role without assuming any unrelated game genre or copying any existing IP's proper nouns, character names, world/town names, or lore terms.
-6. **Live Design Token Binding & Studio Feedback Hooks**:
-   - Drive main UI surfaces, borders, text, accents, semantic states, fonts, radii, elevations, scrims, interaction states, and motion timings with \`var(--gdt-...)\` (with sensible fallbacks).
-   - Place \`data-node-id="kebab-id" data-node-kind="Panel|Header|Footer|Sidebar|Button|Tabs|Slot|Card|StatGauge|Slider|Toggle|Badge|Text|List|Modal" data-node-label="짧은 한국어명" data-token-refs="color.surface.panel,color.accent.primary,shape.panel"\` on 12-28 major UI regions and interactive controls (both static HTML and dynamically rendered sections).
-   - If you define multiple acts in META.acts (e.g., default + confirmation modal), listen to \`window.addEventListener('gdt:act-change', (e) => { ... e.detail.actId ... })\` or use \`data-act-only="<actId>"\` / \`data-act-trigger="<actId>"\`.
-   - No \`<script>\` tags inside <<<HTML>>> (put all JS strictly in <<<JS>>>). No external image URLs (use inline SVG and CSS shapes).
-
-OUTPUT FORMAT (STRICT — emit ONLY these 4 raw blocks in exact order, no prose before or after, no markdown code fences):
-<<<META>>>
-{
-  "summary": "화면 구성/수정 요약 (한국어 1문장)",
-  "name": "${screenPlan?.name || '게임 화면'}",
-  "description": "화면 기능 및 구성 설명 (한국어 1문장)",
-  "defaultBackdrop": "neutral",
-  "fontImports": ["https://fonts.googleapis.com/css2?family=..."],
-  "acts": [
-    { "id": "default", "label": "기본 상태", "description": "기본 화면 상태" }
-  ]
-}
-<<<HTML>>>
-<div class="...">...raw 1600x900 UI HTML & inline SVG on transparent root without <script>...</div>
-<<<CSS>>>
-/* raw CSS driving UI layout, Stage 01 visual craft & In/Loop/Out choreography via var(--gdt-...) with transparent root */
-<<<JS>>>
-// raw vanilla JS populating all tabs/states & wiring 100% live interactions
-<<<END>>>`;
-}
-
 function srgbToLinear(c) {
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
@@ -1379,17 +1313,17 @@ function sanitizeFontImports(urls) {
   return safe.length > 0 ? safe : undefined;
 }
 
-function sanitizeScreenHtml(html) {
+function sanitizeScreenHtml(html, maxChars = 100000) {
   if (typeof html !== 'string' || !html.trim()) return undefined;
   return html
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<\/?(?:script|iframe|object|embed|meta|link|base|style)\b[^>]*>/gi, '')
     .replace(/(?:href|src|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '')
     .trim()
-    .slice(0, 100000);
+    .slice(0, maxChars);
 }
 
-function sanitizeScreenCss(css) {
+function sanitizeScreenCss(css, maxChars = 80000) {
   if (typeof css !== 'string' || !css.trim()) return undefined;
   return css
     .replace(/<\/style>/gi, '')
@@ -1397,68 +1331,21 @@ function sanitizeScreenCss(css) {
     .replace(/expression\s*\(/gi, 'blocked(')
     .replace(/javascript\s*:/gi, '')
     .trim()
-    .slice(0, 80000);
+    .slice(0, maxChars);
 }
 
-function sanitizeScreenJs(js) {
+function sanitizeScreenJs(js, maxChars = 60000) {
   if (typeof js !== 'string' || !js.trim()) return undefined;
   return js
     .replace(/<\/script/gi, '<\\/script')
     .trim()
-    .slice(0, 60000);
+    .slice(0, maxChars);
 }
 
 function stripOuterCodeFence(str) {
   const trimmed = String(str || '').trim();
   const match = trimmed.match(/^```[a-z0-9_-]*\s*\r?\n([\s\S]*?)\r?\n```\s*$/i);
   return match ? match[1].trim() : trimmed;
-}
-
-function parseDelimitedScreenResponse(rawText) {
-  const text = String(rawText || '');
-  const markerRe = /<<<(META|HTML|CSS|JS|END)>>>/gi;
-  const markers = [];
-  let m;
-  while ((m = markerRe.exec(text)) !== null) {
-    markers.push({
-      tag: m[1].toUpperCase(),
-      index: m.index,
-      endIndex: m.index + m[0].length,
-    });
-  }
-
-  if (markers.length > 0 && markers.some((x) => x.tag === 'HTML')) {
-    const blocks = {};
-    for (let i = 0; i < markers.length; i++) {
-      const cur = markers[i];
-      if (cur.tag === 'END') break;
-      const next = markers[i + 1];
-      const slice = text.slice(cur.endIndex, next ? next.index : text.length);
-      blocks[cur.tag] = stripOuterCodeFence(slice);
-    }
-
-    const metaObj = blocks.META ? extractJsonObject(blocks.META) || {} : {};
-    const htmlStr = blocks.HTML || '';
-    const cssStr = blocks.CSS || '';
-    const jsStr = blocks.JS || '';
-
-    if (htmlStr.trim().length > 0) {
-      return {
-        summary: metaObj.summary,
-        screen: {
-          ...metaObj,
-          customHtml: htmlStr,
-          customCss: cssStr,
-          customJs: jsStr,
-        },
-      };
-    }
-  }
-
-  // Fallback: model responded with legacy single JSON object
-  const jsonFallback = extractJsonObject(text);
-  if (jsonFallback) return jsonFallback;
-  return null;
 }
 
 function pickCleanStringRecord(obj, allowedKeys, maxLen = 420) {
@@ -1886,10 +1773,86 @@ function normalizeDraftList(parsed, round = 1) {
     .filter(Boolean);
 }
 
+/** Turns a CLI answer into the ScreenSpec the Studio stores */
+function buildScreenResult({ parsed, payload, task, cliId, cliLabel, durationMs, maxChars, warnings = [], newTokens, rawValueCount }) {
+  const rawScreen =
+    parsed.screen ||
+    (parsed.customHtml || (parsed.id && (parsed.root || parsed.acts)) ? parsed : null);
+  const customHtml = sanitizeScreenHtml(rawScreen?.customHtml || rawScreen?.previewHtml, maxChars?.html);
+  const customCss = sanitizeScreenCss(rawScreen?.customCss || rawScreen?.previewCss, maxChars?.css);
+  const customJs = sanitizeScreenJs(rawScreen?.customJs, maxChars?.js);
+  const fontImports = sanitizeFontImports(
+    rawScreen?.fontImports || payload?.existingScreen?.fontImports || payload?.conceptStyleReference?.fontImports
+  );
+  const screenId = payload?.screenPlan?.id || rawScreen?.id;
+  // What the AI did not return is what it did not change
+  const existing = payload?.existingScreen;
+  const acts = rawScreen?.acts?.length > 0 ? rawScreen.acts : existing?.acts;
+  const behavior = rawScreen?.behavior ?? existing?.behavior;
+  const fixtures = { ...existing?.fixtures, ...rawScreen?.fixtures };
+  const fallbackRoot = {
+    id: `${screenId || 'screen'}-root`,
+    kind: 'SafeZone',
+    layout: { anchor: 'stretch' },
+    children: [],
+  };
+  const rootNode = rawScreen?.root || rawScreen?.acts?.[0]?.root || (customHtml ? existing?.root || fallbackRoot : null);
+  if (!rawScreen || typeof screenId !== 'string' || (!customHtml && !rootNode)) {
+    return {
+      ok: false,
+      error: `${cliId} CLI가 유효한 화면 목업 데이터를 반환하지 않았습니다.`,
+      cliId,
+      durationMs,
+    };
+  }
+  const screen = {
+    id: screenId,
+    name: rawScreen.name || existing?.name || payload?.screenPlan?.name || screenId,
+    category: rawScreen.category || existing?.category || payload?.screenPlan?.category || 'custom',
+    layer: rawScreen.layer || existing?.layer || payload?.screenPlan?.layer || 'menu',
+    description: rawScreen.description || existing?.description || `${rawScreen.name || screenId} 화면 목업`,
+    defaultBackdrop: rawScreen.defaultBackdrop || existing?.defaultBackdrop || 'neutral',
+    root: rootNode,
+    ...(customHtml ? { customHtml } : {}),
+    ...(customCss ? { customCss } : {}),
+    ...(customJs ? { customJs } : {}),
+    ...(fontImports ? { fontImports } : {}),
+    acts:
+      Array.isArray(acts) && acts.length > 0
+        ? acts.map((a, idx) => ({
+            id: a.id || (idx === 0 ? 'default' : `act-${idx + 1}`),
+            label: a.label || (idx === 0 ? '기본 상태' : `상태 ${idx + 1}`),
+            description: a.description || a.label || '화면 상태',
+            ...(a.overrideNodes ? { overrideNodes: a.overrideNodes } : {}),
+            ...(a.recipes ? { recipes: a.recipes } : {}),
+          }))
+        : [{ id: 'default', label: '기본 상태', description: '기본 화면 상태' }],
+    fixtures: {
+      standard: fixtures.standard ?? {},
+      empty: fixtures.empty ?? {},
+      maxOverflow: fixtures.maxOverflow ?? {},
+      longText: fixtures.longText ?? {},
+      cjk: fixtures.cjk ?? {},
+    },
+    ...(behavior ? { behavior } : {}),
+  };
+  return {
+    ok: true,
+    task,
+    cliId,
+    durationMs,
+    summary: String(parsed.summary || `${cliLabel}가 화면 목업을 업데이트했습니다.`),
+    screen,
+    ...(newTokens ? { newTokens } : {}),
+    ...(rawValueCount === undefined ? {} : { rawValueCount }),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
 async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = null, jobId = null }) {
   const clis = detectLocalClis();
   const chosen = clis.find((c) => c.id === cliId && c.available);
-  if (!chosen || !chosen.commandPath) {
+  if (!chosen) {
     return {
       ok: false,
       error: `'${cliId}' CLI를 찾을 수 없습니다. 설치 및 로그인 상태를 확인하거나 다른 연결 방식을 선택해 주세요.`,
@@ -1898,13 +1861,15 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
 
   const reportProgress = (label, extra = {}) => {
     if (typeof onProgress !== 'function') return;
+    const isWaiting = cliId === CHAT_CLI.id && chatAgent.isWaiting(jobId);
     try {
-      onProgress({ task, cliId, jobId, label, ...extra });
+      onProgress({ task, cliId, jobId, label: isWaiting ? WAITING_LABEL : label, ...extra });
     } catch {
       // Ignore progress callback error
     }
   };
 
+  const workRoot = cliId === CHAT_CLI.id ? chatWorkRoot(workspaceDir) : undefined;
   const imagePaths = [];
   const resolvedImageRefs = [];
   if (task === 'drafts' && Array.isArray(payload?.references)) {
@@ -1927,11 +1892,11 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
   // Stage 01 3-Stage High-Fidelity Pipeline:
   // Step 1: Extract UiStyleContract (pure UI chrome grammar + anti-patterns + UI crop boxes)
   // Step 2: Generate 4 parallel drafts in raw <<<META>>>/<<<HTML>>>/<<<CSS>>> blocks using cropped UI refs
-  // Step 3: Render-and-Compare (capture 640x400 PNGs via Electron offscreen BrowserWindow -> 1-pass VLM critic polish)
+  // Step 3: Render-and-Compare (capture 640x400 PNGs in the host's browser -> 1-pass VLM critic polish)
   if (task === 'drafts') {
     const startAllMs = Date.now();
     const round = payload?.round || 1;
-    const jobTempDir = mkdtempSync(join(tmpdir(), 'gdt-drafts-job-'));
+    const jobTempDir = mkdtempSync(join(workRoot ?? tmpdir(), 'gdt-drafts-job-'));
     const isCanceled = () => Boolean(jobId && canceledJobIds.has(jobId));
 
     try {
@@ -1979,7 +1944,7 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
         }
       }
 
-      // Crop pure UI chrome regions from full screenshots when Electron nativeImage helper is available
+      // Crop pure UI chrome regions from full screenshots when the host can cut images
       let croppedRefs = [];
       if (
         imagePaths.length > 0 &&
@@ -1988,7 +1953,7 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
         typeof visualHelpers.cropReferenceRegions === 'function'
       ) {
         try {
-          croppedRefs = visualHelpers.cropReferenceRegions(
+          croppedRefs = await visualHelpers.cropReferenceRegions(
             imagePaths,
             styleContract.uiRegions,
             join(jobTempDir, 'crops')
@@ -2171,7 +2136,9 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
                     240000,
                     null,
                     null,
-                    jobId
+                    jobId,
+                    null,
+                    'review'
                   );
                   criticDone += 1;
                   reportProgress(
@@ -2229,42 +2196,120 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
     }
   }
 
-  let promptText = '';
-  if (task === 'materialize') {
-    promptText = buildMaterializePrompt(payload);
-  } else if (task === 'screen-mockup' || task === 'apply-feedback') {
-    promptText = buildScreenMockupPrompt(payload);
-  } else {
-    return { ok: false, error: `알 수 없는 AI 작업: ${task}` };
-  }
-
   const isScreenTask = task === 'screen-mockup' || task === 'apply-feedback';
-  const taskIdleTimeoutMs = task === 'materialize' ? 240000 : 600000;
+  if (!isScreenTask && task !== 'materialize') return { ok: false, error: `알 수 없는 AI 작업: ${task}` };
   const screenName = payload?.screenPlan?.name || payload?.screenPlan?.id || '화면';
   if (isScreenTask) {
     const actionLabel = task === 'screen-mockup' ? '생성 중...' : '피드백 반영 중...';
     reportProgress(`${chosen.label}가 '${screenName}' ${actionLabel}`);
-  } else if (task === 'materialize') {
+  } else {
     reportProgress(`${chosen.label}가 디자인 토큰을 구체화 중...`);
   }
+  if (task === 'materialize' && payload?.sources?.[0]?.previewHtml) {
+    const startedAt = Date.now();
+    const { findRawValues } = mockups();
+    const outcome = await runDesignWorkspaceTask({
+      workspaceDir,
+      workRoot,
+      payload,
+      previewDesign: (project) => mockups().previewAuthoredDesign(project),
+      readScreens,
+      hexToOklch: hexStringToOklch,
+      findRawValues,
+      captureScreen: visualHelpers.captureScreen,
+      captureSpecimen: visualHelpers.captureSpecimenPng,
+      report: reportProgress,
+      isCanceled: () => Boolean(jobId && canceledJobIds.has(jobId)),
+      runAgent: ({ prompt, cwd, imagePaths: agentImages, stage }) =>
+        spawnCliCommand(
+          cliId,
+          chosen.commandPath,
+          prompt,
+          workspaceDir,
+          agentImages,
+          600000,
+          null,
+          (p) => {
+            const action = stage === 'review' ? '토큰과 부품을 다듬는 중...' : '시안으로 토큰과 부품을 만드는 중...';
+            reportProgress(`${chosen.label}가 ${action}${p?.detail ? ` (${p.detail})` : ''}`);
+          },
+          jobId,
+          cwd,
+          stage
+        ),
+    });
+    if (outcome.ok && !findRawValues) outcome.warnings.push(MISSING_CHECKER_WARNING);
+    return { ...outcome, task, cliId, durationMs: Date.now() - startedAt };
+  }
+
+  if (isScreenTask) {
+    const startedAt = Date.now();
+    const { findRawValues } = mockups();
+    const outcome = await runScreenWorkspaceTask({
+      workspaceDir,
+      workRoot,
+      payload,
+      readScreens,
+      previewDesign: (project) => mockups().previewAuthoredDesign(project),
+      hexToOklch: hexStringToOklch,
+      findRawValues,
+      captureScreen: visualHelpers.captureScreen,
+      captureSpecimen: visualHelpers.captureSpecimenPng,
+      cleanSources: ({ html, css, js }) => ({
+        html: sanitizeScreenHtml(html, MAX_SOURCE_CHARS.html) ?? '',
+        css: sanitizeScreenCss(css, MAX_SOURCE_CHARS.css) ?? '',
+        js: sanitizeScreenJs(js, MAX_SOURCE_CHARS.js) ?? '',
+      }),
+      report: (label) => reportProgress(`'${screenName}' ${label}`),
+      isCanceled: () => Boolean(jobId && canceledJobIds.has(jobId)),
+      runAgent: ({ prompt, cwd, imagePaths: agentImages, stage }) =>
+        spawnCliCommand(
+          cliId,
+          chosen.commandPath,
+          prompt,
+          workspaceDir,
+          agentImages,
+          600000,
+          null,
+          (p) => {
+            const action = stage === 'review' ? '다듬는 중...' : task === 'screen-mockup' ? '생성 중...' : '피드백 반영 중...';
+            reportProgress(`${chosen.label}가 '${screenName}' ${action}${p?.detail ? ` (${p.detail})` : ''}`);
+          },
+          jobId,
+          cwd,
+          stage
+        ),
+    });
+    const durationMs = Date.now() - startedAt;
+    if (!outcome.ok) {
+      return { ok: false, canceled: Boolean(outcome.canceled), error: outcome.error, cliId, durationMs };
+    }
+    if (!findRawValues) outcome.warnings.push(MISSING_CHECKER_WARNING);
+    return buildScreenResult({
+      parsed: outcome.parsed,
+      payload,
+      task,
+      cliId,
+      cliLabel: chosen.label,
+      durationMs,
+      maxChars: MAX_SOURCE_CHARS,
+      warnings: outcome.warnings,
+      newTokens: outcome.newTokens,
+      rawValueCount: outcome.rawValueCount,
+    });
+  }
+
+  // A draft from before drafts had HTML leaves nothing to put in a folder, so its tokens are made in one turn.
   // Pass null for reasoning effort so Codex/Claude run at their full native model capability.
   const res = await spawnCliCommand(
     cliId,
     chosen.commandPath,
-    promptText,
+    buildMaterializePrompt(payload),
     workspaceDir,
     imagePaths,
-    taskIdleTimeoutMs,
+    240000,
     null,
-    (p) => {
-      const suffix = p?.detail ? ` (${p.detail})` : '';
-      if (isScreenTask) {
-        const actionLabel = task === 'screen-mockup' ? '생성 중...' : '피드백 반영 중...';
-        reportProgress(`${chosen.label}가 '${screenName}' ${actionLabel}${suffix}`);
-      } else if (task === 'materialize') {
-        reportProgress(`${chosen.label}가 디자인 토큰을 구체화 중...${suffix}`);
-      }
-    },
+    (p) => reportProgress(`${chosen.label}가 디자인 토큰을 구체화 중...${p?.detail ? ` (${p.detail})` : ''}`),
     jobId
   );
   if (!res.ok) {
@@ -2277,173 +2322,104 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
     };
   }
 
-  const parsed = isScreenTask ? parseDelimitedScreenResponse(res.rawText) : extractJsonObject(res.rawText);
+  const parsed = extractJsonObject(res.rawText);
   if (!parsed) {
     const preview = String(res.rawText || '').trim().replace(/\s+/g, ' ').slice(0, 180);
     return {
       ok: false,
       error: preview
         ? `${cliId} CLI가 기대한 형식 대신 다음 메시지를 반환했습니다: ${preview}`
-        : `${cliId} CLI 응답에서 유효한 화면 데이터를 추출하지 못했습니다.`,
+        : `${cliId} CLI 응답에서 유효한 토큰 데이터를 추출하지 못했습니다.`,
       rawPreview: String(res.rawText || '').slice(0, 400),
       cliId,
       durationMs: res.durationMs,
     };
   }
 
-  if (task === 'materialize') {
-    const refinedPillars = normalizeDraftPillars(parsed.pillars, payload?.mixedPillars);
-    const rawOverrides =
-      parsed.tokenOverrides && typeof parsed.tokenOverrides === 'object' ? parsed.tokenOverrides : {};
-    const tokenOverrides = {};
-    const clampNum = (v, min, max, fb) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fb;
-    };
-    for (const [key, val] of Object.entries(rawOverrides)) {
-      if (key.startsWith('color.') && typeof val === 'string') {
-        const converted = hexStringToOklch(val);
-        if (converted) tokenOverrides[key] = converted;
-      } else if (key.startsWith('elevation.') && val && typeof val === 'object') {
-        tokenOverrides[key] = {
-          offsetY: Math.round(clampNum(val.offsetY, 0, 40, 6)),
-          blurPx: Math.round(clampNum(val.blurPx, 0, 64, 16)),
-          spreadPx: Math.round(clampNum(val.spreadPx, -12, 12, 0)),
-          opacity: Number(clampNum(val.opacity, 0, 0.95, 0.34).toFixed(2)),
-          hardEdge: Boolean(val.hardEdge),
-        };
-      } else if (key.startsWith('scrim.') && val && typeof val === 'object') {
-        tokenOverrides[key] = {
-          dimOpacity: Number(clampNum(val.dimOpacity, 0, 0.92, 0.56).toFixed(2)),
-          blurPx: Math.round(clampNum(val.blurPx, 0, 28, 6)),
-        };
-      } else if (key.startsWith('interaction.') && val && typeof val === 'object') {
-        tokenOverrides[key] = {
-          lightnessDelta: Number(clampNum(val.lightnessDelta, -0.2, 0.2, 0.05).toFixed(2)),
-          scale: Number(clampNum(val.scale, 0.88, 1.12, 1.0).toFixed(3)),
-          offsetYPx: Number(clampNum(val.offsetYPx, -6, 6, 0).toFixed(1)),
-          borderBoost: Number(clampNum(val.borderBoost, 0, 1, 0.3).toFixed(2)),
-          ringWidthPx: Number(clampNum(val.ringWidthPx, 0, 5, 0).toFixed(1)),
-          ringOffsetPx: Number(clampNum(val.ringOffsetPx, 0, 6, 0).toFixed(1)),
-          glowIntensity: Number(clampNum(val.glowIntensity, 0, 1, 0.15).toFixed(2)),
-          opacity: Number(clampNum(val.opacity, 0.15, 1, 1).toFixed(2)),
-          saturationScale: Number(clampNum(val.saturationScale, 0, 1.4, 1).toFixed(2)),
-        };
-      } else if ((key.startsWith('motion.in.') || key.startsWith('motion.out.')) && val && typeof val === 'object') {
-        const ez = Array.isArray(val.easing) && val.easing.length === 4
-          ? [
-              Number(clampNum(val.easing[0], 0, 1, 0.2).toFixed(2)),
-              Number(clampNum(val.easing[1], -0.4, 1.6, 0.9).toFixed(2)),
-              Number(clampNum(val.easing[2], 0, 1, 0.24).toFixed(2)),
-              Number(clampNum(val.easing[3], -0.4, 1.6, 1.0).toFixed(2)),
-            ]
-          : [0.18, 0.9, 0.24, 1.0];
-        tokenOverrides[key] = {
-          durationMs: Math.round(clampNum(val.durationMs, 40, 800, 200)),
-          easing: ez,
-          offsetYPx: Math.round(clampNum(val.offsetYPx, -32, 32, 10)),
-          scaleFrom: Number(clampNum(val.scaleFrom, 0.75, 1.15, 0.96).toFixed(2)),
-          staggerMs: Math.round(clampNum(val.staggerMs, 0, 120, 0)),
-        };
-      } else if (key.startsWith('motion.loop.') && val && typeof val === 'object') {
-        const validWf = ['sine', 'pulse', 'sweep', 'stepped'].includes(val.waveform) ? val.waveform : 'sine';
-        const validFb = ['static', 'opacityOnly', 'borderOnly'].includes(val.reducedMotionFallback)
-          ? val.reducedMotionFallback
-          : 'static';
-        tokenOverrides[key] = {
-          periodMs: Math.round(clampNum(val.periodMs, 400, 6000, 1800)),
-          restIntervalMs: Math.round(clampNum(val.restIntervalMs, 0, 5000, 0)),
-          amplitude: Number(clampNum(val.amplitude, 0.05, 1, 0.4).toFixed(2)),
-          waveform: validWf,
-          phaseOffsetMs: Math.round(clampNum(val.phaseOffsetMs, 0, 1200, 0)),
-          reducedMotionFallback: validFb,
-        };
-      } else {
-        tokenOverrides[key] = val;
-      }
-    }
-    return {
-      ok: true,
-      task,
-      cliId,
-      durationMs: res.durationMs,
-      summary: String(parsed.summary || `${chosen.label}가 시각·UX 디자인 토큰을 구체화했습니다.`),
-      pillars: refinedPillars,
-      tokenOverrides,
-    };
-  }
-
-  if (isScreenTask) {
-    const rawScreen =
-      parsed.screen ||
-      (parsed.customHtml || (parsed.id && (parsed.root || parsed.acts)) ? parsed : null);
-    const customHtml = sanitizeScreenHtml(rawScreen?.customHtml || rawScreen?.previewHtml);
-    const customCss = sanitizeScreenCss(rawScreen?.customCss || rawScreen?.previewCss);
-    const customJs = sanitizeScreenJs(rawScreen?.customJs);
-    const fontImports = sanitizeFontImports(
-      rawScreen?.fontImports || payload?.conceptStyleReference?.fontImports
-    );
-    const screenId = payload?.screenPlan?.id || rawScreen?.id;
-    const fallbackRoot = {
-      id: `${screenId || 'screen'}-root`,
-      kind: 'SafeZone',
-      layout: { anchor: 'stretch' },
-      children: [],
-    };
-    const rootNode = rawScreen?.root || rawScreen?.acts?.[0]?.root || (customHtml ? fallbackRoot : null);
-    if (!rawScreen || typeof screenId !== 'string' || (!customHtml && !rootNode)) {
-      return {
-        ok: false,
-        error: `${cliId} CLI가 유효한 화면 목업 데이터를 반환하지 않았습니다.`,
-        cliId,
-        durationMs: res.durationMs,
+  const refinedPillars = normalizeDraftPillars(parsed.pillars, payload?.mixedPillars);
+  const rawOverrides =
+    parsed.tokenOverrides && typeof parsed.tokenOverrides === 'object' ? parsed.tokenOverrides : {};
+  const tokenOverrides = {};
+  const clampNum = (v, min, max, fb) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fb;
+  };
+  for (const [key, val] of Object.entries(rawOverrides)) {
+    if (key.startsWith('color.') && typeof val === 'string') {
+      const converted = hexStringToOklch(val);
+      if (converted) tokenOverrides[key] = converted;
+    } else if (key.startsWith('elevation.') && val && typeof val === 'object') {
+      tokenOverrides[key] = {
+        offsetY: Math.round(clampNum(val.offsetY, 0, 40, 6)),
+        blurPx: Math.round(clampNum(val.blurPx, 0, 64, 16)),
+        spreadPx: Math.round(clampNum(val.spreadPx, -12, 12, 0)),
+        opacity: Number(clampNum(val.opacity, 0, 0.95, 0.34).toFixed(2)),
+        hardEdge: Boolean(val.hardEdge),
       };
+    } else if (key.startsWith('scrim.') && val && typeof val === 'object') {
+      tokenOverrides[key] = {
+        dimOpacity: Number(clampNum(val.dimOpacity, 0, 0.92, 0.56).toFixed(2)),
+        blurPx: Math.round(clampNum(val.blurPx, 0, 28, 6)),
+      };
+    } else if (key.startsWith('interaction.') && val && typeof val === 'object') {
+      tokenOverrides[key] = {
+        lightnessDelta: Number(clampNum(val.lightnessDelta, -0.2, 0.2, 0.05).toFixed(2)),
+        scale: Number(clampNum(val.scale, 0.88, 1.12, 1.0).toFixed(3)),
+        offsetYPx: Number(clampNum(val.offsetYPx, -6, 6, 0).toFixed(1)),
+        borderBoost: Number(clampNum(val.borderBoost, 0, 1, 0.3).toFixed(2)),
+        ringWidthPx: Number(clampNum(val.ringWidthPx, 0, 5, 0).toFixed(1)),
+        ringOffsetPx: Number(clampNum(val.ringOffsetPx, 0, 6, 0).toFixed(1)),
+        glowIntensity: Number(clampNum(val.glowIntensity, 0, 1, 0.15).toFixed(2)),
+        opacity: Number(clampNum(val.opacity, 0.15, 1, 1).toFixed(2)),
+        saturationScale: Number(clampNum(val.saturationScale, 0, 1.4, 1).toFixed(2)),
+      };
+    } else if ((key.startsWith('motion.in.') || key.startsWith('motion.out.')) && val && typeof val === 'object') {
+      const ez = Array.isArray(val.easing) && val.easing.length === 4
+        ? [
+            Number(clampNum(val.easing[0], 0, 1, 0.2).toFixed(2)),
+            Number(clampNum(val.easing[1], -0.4, 1.6, 0.9).toFixed(2)),
+            Number(clampNum(val.easing[2], 0, 1, 0.24).toFixed(2)),
+            Number(clampNum(val.easing[3], -0.4, 1.6, 1.0).toFixed(2)),
+          ]
+        : [0.18, 0.9, 0.24, 1.0];
+      tokenOverrides[key] = {
+        durationMs: Math.round(clampNum(val.durationMs, 40, 800, 200)),
+        easing: ez,
+        offsetYPx: Math.round(clampNum(val.offsetYPx, -32, 32, 10)),
+        scaleFrom: Number(clampNum(val.scaleFrom, 0.75, 1.15, 0.96).toFixed(2)),
+        staggerMs: Math.round(clampNum(val.staggerMs, 0, 120, 0)),
+      };
+    } else if (key.startsWith('motion.loop.') && val && typeof val === 'object') {
+      const validWf = ['sine', 'pulse', 'sweep', 'stepped'].includes(val.waveform) ? val.waveform : 'sine';
+      const validFb = ['static', 'opacityOnly', 'borderOnly'].includes(val.reducedMotionFallback)
+        ? val.reducedMotionFallback
+        : 'static';
+      tokenOverrides[key] = {
+        periodMs: Math.round(clampNum(val.periodMs, 400, 6000, 1800)),
+        restIntervalMs: Math.round(clampNum(val.restIntervalMs, 0, 5000, 0)),
+        amplitude: Number(clampNum(val.amplitude, 0.05, 1, 0.4).toFixed(2)),
+        waveform: validWf,
+        phaseOffsetMs: Math.round(clampNum(val.phaseOffsetMs, 0, 1200, 0)),
+        reducedMotionFallback: validFb,
+      };
+    } else {
+      tokenOverrides[key] = val;
     }
-    const screen = {
-      id: screenId,
-      name: rawScreen.name || payload?.screenPlan?.name || screenId,
-      category: rawScreen.category || payload?.screenPlan?.category || 'custom',
-      layer: rawScreen.layer || payload?.screenPlan?.layer || 'menu',
-      description: rawScreen.description || `${rawScreen.name || screenId} 화면 목업`,
-      defaultBackdrop: rawScreen.defaultBackdrop || 'neutral',
-      root: rootNode,
-      ...(customHtml ? { customHtml } : {}),
-      ...(customCss ? { customCss } : {}),
-      ...(customJs ? { customJs } : {}),
-      ...(fontImports ? { fontImports } : {}),
-      acts:
-        Array.isArray(rawScreen.acts) && rawScreen.acts.length > 0
-          ? rawScreen.acts.map((a, idx) => ({
-              id: a.id || (idx === 0 ? 'default' : `act-${idx + 1}`),
-              label: a.label || (idx === 0 ? '기본 상태' : `상태 ${idx + 1}`),
-              description: a.description || a.label || '화면 상태',
-              ...(a.overrideNodes ? { overrideNodes: a.overrideNodes } : {}),
-              ...(a.recipes ? { recipes: a.recipes } : {}),
-            }))
-          : [{ id: 'default', label: '기본 상태', description: '기본 화면 상태' }],
-      fixtures: {
-        standard: rawScreen.fixtures?.standard ?? {},
-        empty: rawScreen.fixtures?.empty ?? {},
-        maxOverflow: rawScreen.fixtures?.maxOverflow ?? {},
-        longText: rawScreen.fixtures?.longText ?? {},
-        cjk: rawScreen.fixtures?.cjk ?? {},
-      },
-    };
-    return {
-      ok: true,
-      task,
-      cliId,
-      durationMs: res.durationMs,
-      summary: String(parsed.summary || `${chosen.label}가 화면 목업을 업데이트했습니다.`),
-      screen,
-    };
   }
-
-  return { ok: true, task, cliId, durationMs: res.durationMs, parsed };
+  return {
+    ok: true,
+    task,
+    cliId,
+    durationMs: res.durationMs,
+    summary: String(parsed.summary || `${chosen.label}가 시각·UX 디자인 토큰을 구체화했습니다.`),
+    pillars: refinedPillars,
+    tokenOverrides,
+  };
 }
 
 const aiJobs = new Map();
-const JOB_RETENTION_MS = 15 * 60 * 1000;
+/** Only an open page applies a result, and its user may come back to it much later */
+const JOB_RETENTION_MS = 12 * 60 * 60 * 1000;
 
 function pruneExpiredJobs() {
   const now = Date.now();
@@ -2553,12 +2529,14 @@ module.exports = {
   startAiCliJob,
   getAiCliJob,
   cancelActiveAiTasks,
+  setChatAgent,
   setVisualHelpers,
   DRAFT_SLOTS,
   buildStyleContractPrompt,
   buildSingleDraftPrompt,
   buildVisualCriticPrompt,
   normalizeStyleContract,
+  buildScreenResult,
   parseDelimitedDraftResponse,
   parseCriticPatchResponse,
 };

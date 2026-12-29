@@ -1,6 +1,6 @@
-# Custom Game Widgets, Screens & Recipes (`gdt-workspace/`)
+# Custom Game Widgets & Recipes (`gdt-workspace/`)
 
-Game Design Tokens allows AI agents and designers to author custom reusable compounds, game-native screens, and choreography recipes inside `gdt-workspace/` while enforcing the validator guardrails (zero literals, overflow policy, token tiers, behavior contracts).
+Screens are HTML files in `screens/`. Reusable compounds and choreography recipes are JSON files in `gdt-workspace/`. The validator checks all of them (zero literals, overflow policy, token tiers, behavior contracts).
 
 ---
 
@@ -47,13 +47,17 @@ Save to `gdt-workspace/compounds/<id>.json` and validate/register via `gdt add-c
 
 Register via CLI:
 ```bash
-node packages/cli/dist/bin.js add-compound gdt-workspace/compounds/BossEnrageBanner.json
+node packages/cli/dist/gdt.mjs add-compound gdt-workspace/compounds/BossEnrageBanner.json
 ```
 
 ---
 
-## 2. Game-Native Layout Topologies (`ScreenNode.layout`)
-Avoid flat SaaS CSS grids when building game UIs. Prefer game-native topologies:
+## 2. Screens
+
+A screen is `screens/<id>.html`: file layout in [`portable.md`](portable.md), behavior contract in [`implementation-guide.md`](implementation-guide.md).
+
+A compound's node tree has these game arrangements as `ScreenNode.layout` topologies, besides stacks and grids. A screen's own HTML, CSS and SVG can use any layout.
+
 - `ArcFan`: Curved card hand (`arcAngleDeg`, `radiusPx`, `hoverLiftPx`)
 - `RadialWheel`: Weapon/quick-chat radial selector (`sectorCount`, `innerRadiusPx`, `outerRadiusPx`)
 - `AnchorSockets`: Character paper-doll equipment or relic sockets
@@ -61,17 +65,10 @@ Avoid flat SaaS CSS grids when building game UIs. Prefer game-native topologies:
 - `PerspectiveTilt`: Stylistic 2.5D angled command menus (`rotateYDeg`, `rotateXDeg`)
 - `WorldFloatingLayer`: Diegetic damage numbers, target lock reticles, and boss telegraphs
 
-Register a custom screen and add it to the active project flow:
-```bash
-node packages/cli/dist/bin.js add-screen gdt-workspace/screens/my-custom-hud.json --select
-```
-
-Every screen should carry a `behavior` contract (four checks + rule table + control overrides) so the implementation guide can describe focus, commit and restore behavior. Free-form `customHtml`/`customJs` screens need it most. Format and rules: [`implementation-guide.md`](implementation-guide.md).
-
 ---
 
 ## 3. Authoring a Custom `SituationRecipe`
-Recipes define deterministic tracks (`propertyTrack`, `hitstopTrack`, `shakeTrack`, `soundTrack`, `particle Cue`). Register via:
+Recipes combine tracks (`pose`, `surfaceFx`, `particle`, `flight`, `value`, `trauma`, `synth`). Check the recipe table in [`token-taxonomy.md`](token-taxonomy.md) first. Take movement from a clip (`clipToken`), other times from `durationToken`, sequence with `startAfterTrack`, set `holdEnd` on exits, and fill `usage` and `reducedFallback`. Fields: `docs/conventions.md` section 5. Register via:
 ```bash
-node packages/cli/dist/bin.js add-recipe gdt-workspace/recipes/parry-riposte-burst.json
+node packages/cli/dist/gdt.mjs add-recipe gdt-workspace/recipes/parry-riposte-burst.json
 ```

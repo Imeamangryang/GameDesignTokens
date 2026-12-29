@@ -1,7 +1,6 @@
 import {
   DEFAULT_REGISTRY,
   addFeedbackItem,
-  composeDesignSystem,
   createCustomPlannedScreen,
   createPlannedScreenFromCatalog,
   findCatalogScreen,
@@ -9,9 +8,7 @@ import {
   getProjectPlannedScreens,
   mergeRegistryOverlay,
   promoteCssAnimationsToTokens,
-  removeFeedbackItem,
   resolveScreenState,
-  setFeedbackStatus,
   syncProjectPlannedScreens,
   updateFeedbackComment,
 } from '@gdt/core';
@@ -42,12 +39,12 @@ import {
 } from './viewport.js';
 import type { StudioContext } from '../../app/context.js';
 import type { LiveAnimSnapshot, StageCaptureMode } from '../../app/state.js';
-import {
-  getActiveCliInfo,
-  getCliShortLabel,
-  runAiTask,
-} from '../../app/ai-client.js';
-import { saveCustomScreenArtifact } from '../../workspace-sync.js';
+import { makeOneScreen, makePendingScreens } from './make-queue.js';
+import { keepOutsideScreen, runScreenTask } from './screen-run.js';
+import { fixScreenRawValues } from './screen-raw-values.js';
+import { getScreenBaseVersion, saveCustomScreenArtifact } from '../../workspace-sync.js';
+import { attachBeforePicture } from '../feedback/capture-client.js';
+import { deleteMemo } from '../feedback/handlers.js';
 
 const SMART_NAV_KEYWORDS: ReadonlyArray<{ keywords: string[]; screenIds: string[] }> = [
   { keywords: ['설정', '환경설정', '옵션', 'option', 'setting'], screenIds: ['settings-options', 'settings', 'options'] },
@@ -90,220 +87,6 @@ function findSmartTargetScreenId(
     }
   }
   return null;
-}
-
-async function runScreenCliTask(
-  context: StudioContext,
-  screenId: string,
-  task: 'screen-mockup' | 'apply-feedback'
-): Promise<void> {
-  const { state, clock, playSfx, showToast, recomputeAndPersist, render } = context;
-  if (state.aiBusyLabel) return;
-
-  const activeCli = getActiveCliInfo(state.aiStatus, state.selectedCli);
-  if (!activeCli) {
-    state.aiModalOpen = true;
-    render();
-    showToast('설치된 AI 도우미가 없습니다. AI 연결 설정에서 1분 설치 가이드를 확인해 주세요.');
-    return;
-  }
-
-  const planned = getProjectPlannedScreens(state.project, state.registry);
-  const plan = planned.find((p) => p.id === screenId);
-  if (!plan) return;
-
-  const existingScreen = state.registry.screens[screenId];
-  const openPins = state.feedback.items.filter(
-    (f) => f.screenId === screenId && f.status !== 'resolved'
-  );
-  const overallNote = state.feedbackOverallNote.trim();
-
-  const cliLabel = getCliShortLabel(activeCli.id);
-  state.aiBusyLabel =
-    task === 'apply-feedback'
-      ? `${cliLabel}가 '${plan.name}' 피드백 ${openPins.length}건을 반영 중...`
-      : `${cliLabel}가 '${plan.name}' 화면 목업을 생성 중...`;
-  playSfx('ui.press');
-  render();
-
-  const dsTokenSummary = {
-    projectName: state.project.projectName,
-    conceptPrompt: state.project.conceptStyleReference?.prompt || state.draftSession.prompt || '',
-    colors: Object.fromEntries(
-      Object.entries(state.ds.compiledColors)
-        .filter(
-          ([k]) =>
-            k.startsWith('color.surface.') ||
-            k.startsWith('color.accent.') ||
-            k.startsWith('color.text.') ||
-            k.startsWith('color.border.')
-        )
-        .map(([k, v]) => [k, v.hex])
-    ),
-    opacity: {
-      disabled: state.ds.tokens['opacity.disabled']?.resolvedValue,
-      muted: state.ds.tokens['opacity.muted']?.resolvedValue,
-      subtle: state.ds.tokens['opacity.subtle']?.resolvedValue,
-      overlay: state.ds.tokens['opacity.overlay']?.resolvedValue,
-    },
-    typography: {
-      display: state.ds.tokens['typography.family.display']?.resolvedValue,
-      ui: state.ds.tokens['typography.family.ui']?.resolvedValue,
-      mono: state.ds.tokens['typography.family.mono']?.resolvedValue,
-      lineHeight: {
-        tight: state.ds.tokens['typography.lineHeight.tight']?.resolvedValue,
-        normal: state.ds.tokens['typography.lineHeight.normal']?.resolvedValue,
-        relaxed: state.ds.tokens['typography.lineHeight.relaxed']?.resolvedValue,
-      },
-      letterSpacing: {
-        tight: state.ds.tokens['typography.letterSpacing.tight']?.resolvedValue,
-        normal: state.ds.tokens['typography.letterSpacing.normal']?.resolvedValue,
-        wide: state.ds.tokens['typography.letterSpacing.wide']?.resolvedValue,
-      },
-    },
-    shape: {
-      panel: state.ds.tokens['shape.panel']?.resolvedValue,
-      button: state.ds.tokens['shape.button']?.resolvedValue,
-      frame: state.ds.tokens['frame.panel']?.resolvedValue,
-      surface: state.ds.tokens['surface.panel']?.resolvedValue,
-    },
-    layer: {
-      hud: state.ds.tokens['layer.hud']?.resolvedValue,
-      panel: state.ds.tokens['layer.panel']?.resolvedValue,
-      floating: state.ds.tokens['layer.floating']?.resolvedValue,
-      modal: state.ds.tokens['layer.modal']?.resolvedValue,
-      toast: state.ds.tokens['layer.toast']?.resolvedValue,
-      tooltip: state.ds.tokens['layer.tooltip']?.resolvedValue,
-    },
-    elevation: {
-      1: state.ds.tokens['elevation.1']?.resolvedValue,
-      2: state.ds.tokens['elevation.2']?.resolvedValue,
-      3: state.ds.tokens['elevation.3']?.resolvedValue,
-      4: state.ds.tokens['elevation.4']?.resolvedValue,
-    },
-    scrim: {
-      light: state.ds.tokens['scrim.light']?.resolvedValue,
-      medium: state.ds.tokens['scrim.medium']?.resolvedValue,
-      heavy: state.ds.tokens['scrim.heavy']?.resolvedValue,
-    },
-    interaction: {
-      hover: state.ds.tokens['interaction.hover']?.resolvedValue,
-      pressed: state.ds.tokens['interaction.pressed']?.resolvedValue,
-      focused: state.ds.tokens['interaction.focused']?.resolvedValue,
-      selected: state.ds.tokens['interaction.selected']?.resolvedValue,
-      disabled: state.ds.tokens['interaction.disabled']?.resolvedValue,
-    },
-    motion: {
-      in: {
-        panel: state.ds.tokens['motion.in.panel']?.resolvedValue,
-        modal: state.ds.tokens['motion.in.modal']?.resolvedValue,
-        item: state.ds.tokens['motion.in.item']?.resolvedValue,
-      },
-      out: {
-        panel: state.ds.tokens['motion.out.panel']?.resolvedValue,
-        modal: state.ds.tokens['motion.out.modal']?.resolvedValue,
-        item: state.ds.tokens['motion.out.item']?.resolvedValue,
-      },
-      loop: {
-        ambient: state.ds.tokens['motion.loop.ambient']?.resolvedValue,
-        focus: state.ds.tokens['motion.loop.focus']?.resolvedValue,
-        attention: state.ds.tokens['motion.loop.attention']?.resolvedValue,
-      },
-    },
-    taste: state.project.taste,
-  };
-
-  const catEntry = findCatalogScreen(plan.catalogId || plan.id);
-  const userGenNote = state.screenGenNote.trim() || plan.notes || undefined;
-  const enrichedScreenPlan = {
-    ...plan,
-    ...(catEntry?.nameEn ? { nameEn: catEntry.nameEn } : {}),
-    ...(catEntry?.summary ? { summary: catEntry.summary } : {}),
-    ...(userGenNote ? { notes: userGenNote } : {}),
-  };
-
-  const res = await runAiTask({
-    cliId: activeCli.id,
-    task,
-    payload: {
-      screenPlan: enrichedScreenPlan,
-      plannedScreens: planned.map((p) => ({
-        id: p.id,
-        name: p.name,
-        category: p.category,
-        layer: p.layer,
-      })),
-      conceptStyleReference: state.project.conceptStyleReference ?? null,
-      existingScreen: existingScreen ?? null,
-      overallNote: overallNote || undefined,
-      openFeedback: openPins.map((p) => ({
-        id: p.id,
-        comment: p.comment,
-        x: p.spatial.x,
-        y: p.spatial.y,
-        width: p.spatial.width,
-        height: p.spatial.height,
-        hitNodeIds: p.spatial.hitNodeIds,
-        componentKind: p.spatial.primaryNodeKind,
-        componentLabel: p.spatial.primaryNodePath,
-        cssSelector: p.spatial.cssSelector,
-        elementTag: p.spatial.elementTag,
-        computedStyleHint: p.spatial.computedStyleHint,
-        boundTokenPaths: p.boundTokenPaths,
-        temporal: p.temporal
-          ? {
-              recipeId: p.temporal.recipeId,
-              timeMs: Math.round(p.temporal.frozenAtMs),
-              phase: p.temporal.phase,
-            }
-          : undefined,
-      })),
-      dsTokenSummary,
-    },
-  });
-
-  state.aiBusyLabel = null;
-  if (res.ok && res.screen) {
-    const generated = { ...res.screen, id: plan.id };
-    await saveCustomScreenArtifact(state.localMode, generated);
-    state.overlay.screens = state.overlay.screens ?? {};
-    state.overlay.screens[plan.id] = generated;
-    state.registry = mergeRegistryOverlay(DEFAULT_REGISTRY, state.overlay);
-    state.ds = composeDesignSystem(state.registry, state.project);
-    clock.setDesignSystem(state.ds);
-    clearIframeNodeCache();
-    state.activeScreenId = plan.id;
-    state.activeActId = generated.acts[0]?.id ?? 'default';
-    state.screenGenNote = '';
-
-    if (task === 'apply-feedback') {
-      for (const pin of openPins) {
-        setFeedbackStatus(state.feedback, pin.id, 'resolved');
-      }
-      state.feedbackOverallNote = '';
-      state.selectedFeedbackNodeId = null;
-      state.selectedFeedbackNodeChain = [];
-      state.selectedFeedbackRegion = null;
-      state.feedbackPopoverOpen = false;
-      state.feedbackTimelineOpen = false;
-      state.editingFeedbackItemId = null;
-      state.editingFeedbackDraft = '';
-      state.attachChoreoSnapshot = false;
-      recomputeAndPersist();
-    }
-
-    playSfx('ui.press');
-    render();
-    const secs = res.durationMs ? ` (${(res.durationMs / 1000).toFixed(1)}초)` : '';
-    showToast(
-      task === 'apply-feedback'
-        ? `${cliLabel}가 피드백을 반영해 '${plan.name}' 화면을 업데이트했습니다${secs}.`
-        : `${cliLabel}가 '${plan.name}' 화면 목업을 생성했습니다${secs}.`
-    );
-  } else if (!res.canceled) {
-    render();
-    showToast(`${cliLabel} 오류: ${res.error || '화면 목업 생성 실패'}`);
-  }
 }
 
 function collectNodeAncestorChain(hitNodeEl: HTMLElement): string[] {
@@ -590,6 +373,8 @@ function saveComponentFeedback(context: StudioContext): void {
   playSfx('ui.press');
   render();
   showToast('메모가 추가되었습니다.');
+  // A screen without a mockup has nothing to picture yet
+  if (isAuthored) void attachBeforePicture(context, created);
 }
 
 export function bindScreenViewerInteractions(context: StudioContext): void {
@@ -884,13 +669,24 @@ export function handleScreenClick(
 
   // Local AI CLI: generate pending screen mockup directly
   if (btn.dataset.cliGenerateScreen) {
-    void runScreenCliTask(context, btn.dataset.cliGenerateScreen, 'screen-mockup');
+    void makeOneScreen(context, btn.dataset.cliGenerateScreen);
+    return;
+  }
+
+  // Make every planned screen that has no mockup yet, one after another
+  if (btn.dataset.makePendingScreens) {
+    void makePendingScreens(context);
     return;
   }
 
   // Local AI CLI: apply open component/choreography feedback directly to screen mockup
   if (btn.dataset.cliApplyFeedback) {
-    void runScreenCliTask(context, btn.dataset.cliApplyFeedback, 'apply-feedback');
+    void runScreenTask(context, btn.dataset.cliApplyFeedback, 'apply-feedback');
+    return;
+  }
+
+  if (btn.dataset.fixRawValues) {
+    fixScreenRawValues(context, btn.dataset.fixRawValues);
     return;
   }
 
@@ -900,7 +696,7 @@ export function handleScreenClick(
     const prompt = formatFeedbackForAgent(state.feedback, 'open');
     const overall = state.feedbackOverallNote.trim();
     const overallLine = overall ? `\n\n[화면 전체 공통 요청]\n${overall}` : '';
-    const full = `Game Design Tokens MCP로 '${scrId}' 화면의 열린 컴포넌트·연출 피드백을 반영해 gdt-workspace/screens/${scrId}.json을 업데이트하고 manage_feedback으로 해결 처리해줘.${overallLine}\n\n${prompt}`;
+    const full = `Game Design Tokens MCP로 '${scrId}' 화면의 열린 컴포넌트·연출 피드백을 반영해 screens/${scrId}.html을 직접 수정하고 gdt html을 실행한 뒤 manage_feedback의 submit_review로 '확인 필요' 상태로 올려줘. 해결 처리는 내가 확인한 뒤 직접 할게.${overallLine}\n\n${prompt}`;
     void navigator.clipboard.writeText(full).then(() => {
       playSfx('ui.press');
       showToast('피드백 요청 문구가 클립보드에 복사되었습니다.');
@@ -1042,16 +838,7 @@ export function handleScreenClick(
 
   // Delete a saved memo item cleanly
   if (btn.dataset.deleteFbItem) {
-    const itemId = btn.dataset.deleteFbItem;
-    if (removeFeedbackItem(state.feedback, itemId)) {
-      if (state.editingFeedbackItemId === itemId) {
-        state.editingFeedbackItemId = null;
-        state.editingFeedbackDraft = '';
-      }
-      recomputeAndPersist();
-      playSfx('ui.tabSwitch');
-      render();
-    }
+    deleteMemo(context, btn.dataset.deleteFbItem);
     return;
   }
 
@@ -1358,7 +1145,10 @@ export function handleScreenClick(
     state.overlay.screens = state.overlay.screens ?? {};
     state.overlay.screens[screenId] = updatedScreen;
     state.registry = mergeRegistryOverlay(DEFAULT_REGISTRY, state.overlay);
-    void saveCustomScreenArtifact(state.localMode, updatedScreen);
+    void saveCustomScreenArtifact(state, updatedScreen, getScreenBaseVersion(state, screenId)).then((saved) => {
+      if (saved.conflict) return keepOutsideScreen(context, updatedScreen.name, saved.savedTo);
+      if (saved.error) showToast(`화면 파일 저장 실패: ${saved.error}`);
+    });
     clearIframeNodeCache();
     recomputeAndPersist();
     playSfx('ui.press');
@@ -1458,12 +1248,6 @@ export function handleScreenClick(
     return;
   }
 
-  if (btn.dataset.resolvePin) {
-    setFeedbackStatus(state.feedback, btn.dataset.resolvePin, 'resolved');
-    recomputeAndPersist();
-    render();
-    return;
-  }
   if (btn.dataset.jumpEditToken) {
     state.editingTokenPath = btn.dataset.jumpEditToken;
     state.stage = 2;
@@ -1665,6 +1449,17 @@ export function handleScreenControls(
 ): boolean {
   const { state, clock, playSfx, showToast, recomputeAndPersist, render, syncClockFrameToDom } = context;
 
+  if (el.id === 'gdt-scene-backdrop' && el instanceof HTMLInputElement) {
+    const planned = getProjectPlannedScreens(state.project, state.registry);
+    const activeId = el.dataset.screenId;
+    syncProjectPlannedScreens(
+      state.project,
+      planned.map((p) => (p.id === activeId ? { ...p, sceneBackdrop: el.checked } : p))
+    );
+    if (!isLiveInput) recomputeAndPersist();
+    return true;
+  }
+
   if (el.id === 'gdt-blank-screen-note') {
     state.screenGenNote = el.value;
     const planned = getProjectPlannedScreens(state.project, state.registry);
@@ -1672,8 +1467,8 @@ export function handleScreenControls(
     if (plan) {
       const noteTrim = el.value.trim();
       const singlePrompt = noteTrim
-        ? `현재 gdt.project.json의 디자인 토큰을 적용해서 '${plan.name}'(${plan.id}) 화면 목업을 gdt-workspace/screens/${plan.id}.json에 구성해줘. 추가 요청: ${noteTrim}`
-        : `현재 gdt.project.json의 디자인 토큰을 적용해서 '${plan.name}'(${plan.id}) 화면 목업을 gdt-workspace/screens/${plan.id}.json에 구성해줘.`;
+        ? `현재 gdt.project.json의 디자인 토큰을 적용해서 '${plan.name}'(${plan.id}) 화면 목업을 screens/${plan.id}.html에 만들거나 수정하고, 끝나면 gdt html을 실행해줘. 추가 요청: ${noteTrim}`
+        : `현재 gdt.project.json의 디자인 토큰을 적용해서 '${plan.name}'(${plan.id}) 화면 목업을 screens/${plan.id}.html에 만들거나 수정하고, 끝나면 gdt html을 실행해줘.`;
       const copyBtn = document.querySelector<HTMLElement>('.gdt-blank-actions [data-copy-ai-prompt]');
       if (copyBtn) copyBtn.dataset.copyAiPrompt = singlePrompt;
     }
@@ -1693,7 +1488,7 @@ export function handleScreenControls(
     state.feedbackOverallNote = el.value;
     // Enable/disable Apply buttons dynamically when overall note toggles empty <-> non-empty
     const openCnt = state.activeScreenId
-      ? state.feedback.items.filter((f) => f.screenId === state.activeScreenId && f.status !== 'resolved').length
+      ? state.feedback.items.filter((f) => f.screenId === state.activeScreenId && f.status === 'open').length
       : 0;
     const canApply = openCnt > 0 || el.value.trim().length > 0;
     document.querySelectorAll<HTMLButtonElement>('[data-cli-apply-feedback], [data-copy-pin-feedback]').forEach((b) => {

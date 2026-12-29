@@ -10,6 +10,8 @@ import {
   uiValueChange,
 } from './recipes/ui.js';
 import { uiHoldConfirm } from './recipes/hold-confirm.js';
+import { uiItemRemove, uiListEnter, uiModalClose, uiPageSwitch } from './recipes/appear-leave.js';
+import { flowSaveProgress, uiDeltaFloat, uiNewBadge, uiToggleChange } from './recipes/state-change.js';
 import {
   dialogTypewriter,
   flowTransitionShutter,
@@ -29,4 +31,12 @@ export const SITUATION_RECIPES: Record<string, SituationRecipe> = {
   'ui.milestoneReveal': uiMilestoneReveal,
   'flow.transition.shutter': flowTransitionShutter,
   'dialog.typewriter': dialogTypewriter,
+  'ui.modalClose': uiModalClose,
+  'ui.pageSwitch': uiPageSwitch,
+  'ui.listEnter': uiListEnter,
+  'ui.itemRemove': uiItemRemove,
+  'ui.toggleChange': uiToggleChange,
+  'ui.deltaFloat': uiDeltaFloat,
+  'ui.newBadge': uiNewBadge,
+  'flow.saveProgress': flowSaveProgress,
 };

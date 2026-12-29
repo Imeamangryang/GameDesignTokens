@@ -6,6 +6,7 @@
     { "path": "./packages/director" },
     { "path": "./packages/renderer-web" },
     { "path": "./packages/handoff" },
+    { "path": "./packages/workspace" },
     { "path": "./packages/cli" },
     { "path": "./packages/mcp" }
   ]

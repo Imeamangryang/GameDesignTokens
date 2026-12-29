@@ -25,9 +25,11 @@ import {
   type ValidationReport,
 } from '@gdt/schema';
 import { compileOklchColor, contrastRatio, perceptualDistanceOk } from './color.js';
+import { checkComponentRules } from './component-rules.js';
 import { composeDesignSystem, type ResolvedDesignSystem } from './composer.js';
 import { auditCustomCssMotion } from './css-motion-bridge.js';
 import { isTextBearingNode } from './maturity.js';
+import { checkMotionRules } from './motion-rules.js';
 import { collectTokenRefs, findValueNamedSegment, isTierReferenceAllowed } from './tiers.js';
 
 const RAW_LITERAL_PATTERN =
@@ -542,6 +544,12 @@ export function validateProject(
   // Rule 11: Motion Safety & UX Governance (XAG 117/118, Spatial/Effects, Stagger Budget, Asymmetry)
   const motionAudit = auditMotionSafety(ds);
   issues.push(...motionAudit.issues);
+
+  // Rule 13: Track-authored clips & recipe motion references
+  issues.push(...checkMotionRules(registry, ds));
+
+  // Rule 14: Component styles
+  issues.push(...checkComponentRules(registry, ds));
 
   const errorCount = issues.filter((i) => i.severity === 'error').length;
   const warningCount = issues.filter((i) => i.severity === 'warning').length;

@@ -3,6 +3,7 @@
  */
 
 import {
+  keepScreenTokens,
   materializeDraftSelectionToProject,
   pillarsToDesignTaste,
   resolveMixedDraftPillars,
@@ -13,9 +14,11 @@ import {
   DEFAULT_VIBE_MACROS,
   type ConceptReferenceImage,
   type CoreTokenPillarId,
+  type ProjectCompositionSpec,
   type ReferenceImageIntent,
 } from '@gdt/schema';
 import type { StudioContext } from '../../app/context.js';
+import { goToStage } from '../../app/go-to-stage.js';
 import {
   getActiveCliInfo,
   getCliShortLabel,
@@ -27,6 +30,7 @@ import {
   uploadReferenceImage,
 } from '../../workspace-sync.js';
 import { analyzeReferenceImageFile } from './image-palette.js';
+import { applyAuthoredDesign, buildDesignBase, listDesignSources } from './authored-design.js';
 
 function selectWholeDraft(context: StudioContext, draftId: string): void {
   const { state } = context;
@@ -79,8 +83,8 @@ async function generateRound(context: StudioContext, feedbackNote?: string): Pro
     state.draftFeedbackInput = '';
     await saveDraftSession(state.localMode, session);
     const mcpPrompt = trimmedFb
-      ? `Game Design Tokens MCP의 get_draft_session으로 최신 컨셉 브리프·레퍼런스·피드백("${trimmedFb}")과 핀 고정 시안을 확인한 뒤, 5대 핵심 필라(색상/타이포/형태/표면/간격)가 구조적으로 차별화된 4개 축약 시안을 submit_concept_drafts로 제출해줘.`
-      : `Game Design Tokens MCP의 get_draft_session으로 컨셉 브리프("${promptToUse}")와 레퍼런스 이미지를 확인한 뒤, 5대 핵심 필라(색상/타이포/형태/표면/간격)가 구조적으로 차별화된 4개 축약 시안을 submit_concept_drafts로 제출해줘.`;
+      ? `Game Design Tokens MCP의 get_draft_session으로 최신 컨셉 브리프·레퍼런스·피드백("${trimmedFb}")과 핀 고정 시안을 확인한 뒤, 게임 UI 시안을 만들어 submit_concept_drafts로 제출해줘.`
+      : `Game Design Tokens MCP의 get_draft_session으로 컨셉 브리프("${promptToUse}")와 레퍼런스 이미지를 확인한 뒤, 게임 UI 시안을 만들어 submit_concept_drafts로 제출해줘.`;
     try {
       await navigator.clipboard.writeText(mcpPrompt);
     } catch {
@@ -106,11 +110,11 @@ async function generateRound(context: StudioContext, feedbackNote?: string): Pro
     session.aiStatus = {
       mode: 'mcp-agent',
       pendingRequest: true,
-      lastMessage: `${cliLabel}가 Round ${nextRound} 축약 시안 4종을 생성 중입니다...`,
+      lastMessage: `${cliLabel}가 Round ${nextRound} 축약 시안을 생성 중입니다...`,
     };
     state.aiBusyLabel = trimmedFb
-      ? `${cliLabel}가 피드백을 반영해 새 시안 4종을 생성 중...`
-      : `${cliLabel}가 5대 필라 축약 시안 4종을 생성 중...`;
+      ? `${cliLabel}가 피드백을 반영해 새 시안을 생성 중...`
+      : `${cliLabel}가 시안을 생성 중...`;
     await saveDraftSession(state.localMode, session);
     playSfx('ui.press');
     render();
@@ -179,8 +183,8 @@ async function generateRound(context: StudioContext, feedbackNote?: string): Pro
     mode: 'local-engine',
     pendingRequest: false,
     lastMessage: trimmedFb
-      ? `Round ${nextRound}: 피드백을 반영해 4개 분기 시안을 갱신했습니다.`
-      : `Round ${nextRound}: 컨셉 기반 4개 분기 시안을 생성했습니다.`,
+      ? `Round ${nextRound}: 피드백을 반영해 시안 ${drafts.length}개를 갱신했습니다.`
+      : `Round ${nextRound}: 컨셉 기반 시안 ${drafts.length}개를 생성했습니다.`,
   };
   if (drafts[0]) {
     selectWholeDraft(context, drafts[0].id);
@@ -191,11 +195,20 @@ async function generateRound(context: StudioContext, feedbackNote?: string): Pro
   void saveDraftSession(state.localMode, session);
   playSfx('ui.press');
   render();
-  showToast(trimmedFb ? `피드백을 반영한 Round ${nextRound} 시안을 생성했습니다.` : `Round ${nextRound} 축약 시안 4종을 생성했습니다.`);
+  showToast(trimmedFb ? `피드백을 반영한 Round ${nextRound} 시안을 생성했습니다.` : `Round ${nextRound} 축약 시안 ${drafts.length}종을 생성했습니다.`);
 }
 
-async function materializeSelection(context: StudioContext, targetStage: 2 | 3): Promise<void> {
-  const { state, playSfx, recomputeAndPersist, render, showToast } = context;
+/** The tokens and parts are there, so the next thing to do is to choose screens */
+function finishMaterialize(context: StudioContext): void {
+  context.state.hasCompletedTasteOnce = true;
+  context.state.screenPickerOpen = true;
+  markOnboardingCompleted();
+  context.recomputeAndPersist();
+  goToStage(context, 4);
+}
+
+async function materializeSelection(context: StudioContext): Promise<void> {
+  const { state, playSfx, render, showToast } = context;
   if (state.aiBusyLabel) return;
   const session = state.draftSession;
   if (session.drafts.length === 0) return;
@@ -221,8 +234,11 @@ async function materializeSelection(context: StudioContext, targetStage: 2 | 3):
   if (state.aiMode === 'cli' && mixedPillars) {
     const activeCli = getActiveCliInfo(state.aiStatus, state.selectedCli);
     if (activeCli) {
+      const before = structuredClone(state.project);
+      const workspace = state.workspaceDir;
+      const baseProject = keepScreenTokens(state.registry, before, buildDesignBase(before, session, conceptStyleReference));
       const cliLabel = getCliShortLabel(activeCli.id);
-      state.aiBusyLabel = `${cliLabel}가 확정된 시안을 02/03 전체 디자인 토큰으로 구체화 중...`;
+      state.aiBusyLabel = `${cliLabel}가 확정한 시안으로 토큰과 부품을 만드는 중...`;
       playSfx('ui.press');
       render();
 
@@ -233,23 +249,49 @@ async function materializeSelection(context: StudioContext, targetStage: 2 | 3):
           prompt: session.prompt,
           mixedPillars,
           conceptStyleReference,
+          baseProject,
+          currentParts: before.authoredDesign?.parts,
+          sources: listDesignSources(session, activeDraft),
         },
       });
 
       state.aiBusyLabel = null;
+      if (state.workspaceDir !== workspace) {
+        render();
+        showToast('작업 폴더가 바뀌어 이전 폴더의 AI 결과를 적용하지 않았습니다.');
+        return;
+      }
+      if (res.ok && res.authoredDesign) {
+        const redesigned = applyAuthoredDesign(state.project, before, baseProject, res.authoredDesign);
+        state.project = keepScreenTokens(state.registry, state.project, redesigned);
+        state.pg.partSource = 'authored';
+        finishMaterialize(context);
+        session.aiStatus = { mode: 'ai-cli', pendingRequest: false, lastMessage: res.summary };
+        await saveDraftSession(state.localMode, session);
+        const keptCount = Object.keys(state.project.tokenOverrides ?? {}).length;
+        const replacedCount = before.authoredDesign ? 0 : Object.keys(before.tokenOverrides ?? {}).length;
+        showToast(
+          [
+            `${cliLabel}가 시안으로 토큰과 부품을 만들었습니다.`,
+            keptCount > 0 ? `직접 고친 토큰 ${keptCount}개는 유지했습니다.` : '',
+            replacedCount > 0 ? `이전에 저장된 토큰 값 ${replacedCount}개는 새 디자인으로 바뀌었습니다.` : '',
+            res.warnings?.length ? `확인 필요: ${res.warnings.join(' / ')}` : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        );
+        return;
+      }
       if (res.ok && res.pillars) {
-        const { baseTheme, axes, ...rest } = state.project;
-        state.project = {
+        const { baseTheme, axes, authoredDesign, ...rest } = state.project;
+        state.project = keepScreenTokens(state.registry, state.project, {
           ...rest,
           taste: pillarsToDesignTaste(res.pillars, state.project.taste),
           vibeMacros: { ...DEFAULT_VIBE_MACROS },
           ...(conceptStyleReference ? { conceptStyleReference } : {}),
           tokenOverrides: res.tokenOverrides ?? {},
-        };
-        state.hasCompletedTasteOnce = true;
-        state.stage = targetStage;
-        markOnboardingCompleted();
-        recomputeAndPersist();
+        });
+        finishMaterialize(context);
         session.aiStatus = {
           mode: 'mcp-agent',
           pendingRequest: false,
@@ -259,7 +301,7 @@ async function materializeSelection(context: StudioContext, targetStage: 2 | 3):
         playSfx('ui.press');
         render();
         const secs = res.durationMs ? ` (${(res.durationMs / 1000).toFixed(1)}초)` : '';
-        showToast(`${cliLabel}가 02/03 디자인 토큰 구체화를 완료했습니다${secs}.`);
+        showToast(`${cliLabel}가 토큰을 만들었습니다${secs}.`);
         return;
       }
 
@@ -272,25 +314,17 @@ async function materializeSelection(context: StudioContext, targetStage: 2 | 3):
   }
 
   // Deterministic immediate materialization (offline engine or quick baseline in MCP mode)
-  state.project = materializeDraftSelectionToProject(
+  const redesigned = materializeDraftSelectionToProject(
     state.project,
     session.drafts,
     session.pillarSelection,
     session.prompt,
     session.styleContract
   );
-  state.hasCompletedTasteOnce = true;
-  state.stage = targetStage;
-  markOnboardingCompleted();
-  recomputeAndPersist();
+  state.project = keepScreenTokens(state.registry, state.project, redesigned);
+  finishMaterialize(context);
   void saveDraftSession(state.localMode, session);
-  playSfx('ui.press');
-  render();
-  showToast(
-    targetStage === 3
-      ? '선택한 시안을 02 토큰 · 03 컴포넌트 랩에 구체화했습니다.'
-      : '선택한 시안을 02 디자인 토큰 시트에 구체화했습니다.'
-  );
+  showToast('선택한 시안으로 토큰과 부품을 만들었습니다.');
 }
 
 async function addReferenceFiles(context: StudioContext, files: FileList | File[]): Promise<void> {
@@ -478,9 +512,8 @@ export function handleConceptClick(context: StudioContext, btn: HTMLElement): bo
     return true;
   }
 
-  if (btn.dataset.materializeTarget) {
-    const targetStage = Number(btn.dataset.materializeTarget) === 3 ? 3 : 2;
-    void materializeSelection(context, targetStage);
+  if (btn.dataset.confirmDraft) {
+    void materializeSelection(context);
     return true;
   }
 

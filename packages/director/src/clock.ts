@@ -4,7 +4,7 @@
  * Before/After A/B replay comparisons, and a 5-second rolling history buffer.
  */
 
-import type { ResolvedDesignSystem } from '@gdt/core';
+import { resolveRecipeTiming, type ResolvedDesignSystem } from '@gdt/core';
 import type { SituationRecipe, SynthTrack } from '@gdt/schema';
 import {
   collectCrossedSynthTracks,
@@ -39,6 +39,8 @@ export type ClockListener = (state: MasterClockState, crossedSynthTracks: SynthT
 export class MasterClock {
   private ds: ResolvedDesignSystem;
   private recipe: SituationRecipe | null = null;
+  /** `recipe` with token-bound timing resolved against `ds` */
+  private timedRecipe: SituationRecipe | null = null;
   private targetNodeId?: string;
   private seed = 101;
   private currentTimeMs = 0;
@@ -58,6 +60,15 @@ export class MasterClock {
 
   public setDesignSystem(ds: ResolvedDesignSystem): void {
     this.ds = ds;
+    if (this.recipe) {
+      this.resolveTiming(this.recipe);
+      this.currentTimeMs = Math.min(this.currentTimeMs, this.totalDurationMs);
+      if (this.loopRange) {
+        const [a, b] = this.loopRange;
+        const end = Math.min(b, this.totalDurationMs);
+        this.loopRange = [Math.min(a, Math.max(0, end - 16)), end];
+      }
+    }
     this.recomputeAndNotify([]);
   }
 
@@ -92,13 +103,13 @@ export class MasterClock {
     this.recipe = recipe;
     this.targetNodeId = options?.targetNodeId;
     this.seed = options?.seed ?? recipe.defaultSeed;
-    this.totalDurationMs = getRecipeTotalDurationMs(recipe);
+    const timed = this.resolveTiming(recipe);
     this.currentTimeMs = 0;
     this.loopRange = null;
     this.loop = options?.loop ?? false;
     this.playing = options?.autoPlay ?? true;
 
-    const initialSynths = this.playing ? collectCrossedSynthTracks(recipe, -1, 0) : [];
+    const initialSynths = this.playing ? collectCrossedSynthTracks(timed, -1, 0) : [];
     this.recomputeAndNotify(initialSynths);
   }
 
@@ -110,14 +121,14 @@ export class MasterClock {
   }
 
   public play(): void {
-    if (!this.recipe) return;
+    if (!this.timedRecipe) return;
     const endBound = this.loopRange ? this.loopRange[1] : this.totalDurationMs;
     const startBound = this.loopRange ? this.loopRange[0] : 0;
     let initialSynths: SynthTrack[] = [];
     if (this.currentTimeMs >= endBound - 0.5) {
       this.currentTimeMs = startBound;
       if (startBound === 0) {
-        initialSynths = collectCrossedSynthTracks(this.recipe, -1, 0);
+        initialSynths = collectCrossedSynthTracks(this.timedRecipe, -1, 0);
       }
     }
     this.playing = true;
@@ -187,7 +198,7 @@ export class MasterClock {
 
   /** Advances clock from requestAnimationFrame or headless test harness */
   public tick(deltaRealMs: number, nowRealMs = performance.now()): EvaluatedRecipeFrame | null {
-    if (!this.playing || !this.recipe) {
+    if (!this.playing || !this.timedRecipe) {
       return this.lastEvaluatedFrame;
     }
 
@@ -200,11 +211,11 @@ export class MasterClock {
     let synths: SynthTrack[] = [];
 
     if (nextMs >= endBound) {
-      synths = collectCrossedSynthTracks(this.recipe, prevMs, endBound);
+      synths = collectCrossedSynthTracks(this.timedRecipe, prevMs, endBound);
       if (this.loop) {
         nextMs = startBound + ((nextMs - startBound) % Math.max(16, endBound - startBound));
         const wrapSynths = collectCrossedSynthTracks(
-          this.recipe,
+          this.timedRecipe,
           startBound === 0 ? -1 : startBound,
           nextMs
         );
@@ -214,13 +225,19 @@ export class MasterClock {
         this.playing = false;
       }
     } else {
-      synths = collectCrossedSynthTracks(this.recipe, prevMs, nextMs);
+      synths = collectCrossedSynthTracks(this.timedRecipe, prevMs, nextMs);
     }
 
     this.currentTimeMs = nextMs;
     this.recordHistory(nowRealMs);
     this.recomputeAndNotify(synths);
     return this.lastEvaluatedFrame;
+  }
+
+  private resolveTiming(recipe: SituationRecipe): SituationRecipe {
+    this.timedRecipe = resolveRecipeTiming(recipe, this.ds);
+    this.totalDurationMs = getRecipeTotalDurationMs(this.timedRecipe);
+    return this.timedRecipe;
   }
 
   private recordHistory(nowRealMs: number): void {
@@ -239,8 +256,8 @@ export class MasterClock {
   }
 
   private recomputeAndNotify(crossedSynthTracks: SynthTrack[]): void {
-    this.lastEvaluatedFrame = this.recipe
-      ? evaluateRecipeAtTime(this.recipe, this.ds, this.currentTimeMs, this.seed)
+    this.lastEvaluatedFrame = this.timedRecipe
+      ? evaluateRecipeAtTime(this.timedRecipe, this.ds, this.currentTimeMs, this.seed)
       : null;
     const state = this.getState();
     for (const listener of this.listeners) {

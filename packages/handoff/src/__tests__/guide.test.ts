@@ -210,6 +210,19 @@ describe('Implementation guide', () => {
     expect(bundle.files['AGENT_HANDOFF.md']).toContain('guide/README.md');
   });
 
+  it('adds assets.md only when the caller passes a manifest and a screen uses an asset', () => {
+    const { registry, spec } = setup(true);
+    const manifest = { version: '1.0' as const, items: [] };
+    expect(generateImplementationGuide(registry, spec, { manifest })['guide/assets.md']).toBeUndefined();
+
+    const screen = registry.screens['settings-screen']!;
+    const withAsset = { ...registry, screens: { ...registry.screens, [screen.id]: { ...screen, customHtml: '<img src="asset://ghost">' } } };
+    expect(generateImplementationGuide(withAsset, spec)['guide/assets.md']).toBeUndefined();
+    const { files } = buildHandoffBundle(withAsset, spec, undefined, { manifest });
+    expect(files['guide/assets.md']).toMatch(/asset:\/\/ghost.*목록에 없는 ID/);
+    expect(files['guide/README.md']).toContain('`assets.md`');
+  });
+
   it('marks screens without a behavior contract in the guide', () => {
     const { registry, spec } = setup(false);
     const files = generateImplementationGuide(registry, spec);

@@ -5,7 +5,12 @@
  */
 
 import type { IntensityTier } from './audio.js';
-import type { SpringPhysicsValue, TokenRef } from './tokens.js';
+import type {
+  MotionUsageNote,
+  ReducedMotionFallbackKind,
+  SpringPhysicsValue,
+  TokenRef,
+} from './tokens.js';
 
 export type ChoreographyPhase = 'anticipation' | 'impact' | 'hitstop' | 'followThrough';
 export type ClockDomain = 'unscaledUI' | 'hitstopAware' | 'worldScaled';
@@ -31,6 +36,10 @@ export interface BaseTrackMeta {
   phase: ChoreographyPhase;
   startMs: number;
   durationMs: number;
+  /** Duration token that overrides `durationMs` so the track follows theme timing */
+  durationToken?: TokenRef;
+  /** Id of the track this one follows: `startMs` then counts from the end of that track */
+  startAfterTrack?: string;
   /** Optional target element role within the screen/component */
   targetRole?: string;
 }
@@ -51,7 +60,14 @@ export interface PoseTrack extends BaseTrackMeta {
   interp: 'bezier' | 'spring' | 'linear' | 'stepped';
   easingToken?: TokenRef;
   springOverride?: SpringPhysicsValue;
+  /** motion.clip token supplying keyframes and duration; authored `keyframes` may then be [] */
+  clipToken?: TokenRef;
   keyframes: PoseKeyframe[];
+  /**
+   * Keep the final pose after the track ends, until the recipe ends. Exits need it: without it the
+   * target returns to its neutral (visible) pose while longer tracks are still playing.
+   */
+  holdEnd?: boolean;
 }
 
 export type SurfaceFxKind =
@@ -146,4 +162,10 @@ export interface SituationRecipe {
   /** Bound token paths referenced by this recipe (for fast Inspector & Feedback lookup) */
   tags: string[];
   tracks: TimelineTrack[];
+  /** When to use this recipe, when not to, and what happens if it is interrupted */
+  usage?: MotionUsageNote;
+  /** Accessibility reduced-motion fallback behavior */
+  reducedFallback?: ReducedMotionFallbackKind | 'none';
+  /** motion.phase token whose stagger settings apply when the recipe plays per list item */
+  staggerToken?: TokenRef;
 }

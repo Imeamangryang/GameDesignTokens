@@ -22,10 +22,12 @@ import type {
   ScreenNode,
 } from '@gdt/schema';
 import { exportTargetTokens } from './exporters.js';
-import { generateImplementationGuide } from './guide.js';
+import { generateImplementationGuide, type GuideAssets } from './guide.js';
+import { summarizeRecipeTiming, type RecipeTimingSummary } from './guide-motion.js';
 
 export * from './exporters.js';
 export * from './guide.js';
+export * from './guide-assets.js';
 
 export interface HandoffBundle {
   manifest: {
@@ -91,6 +93,7 @@ function collectReferencedRecipes(registry: GdtRegistry, spec: ProjectCompositio
     for (const act of scr.acts) {
       act.recipes?.forEach((r) => ids.add(r.recipeId));
     }
+    for (const rule of scr.behavior?.rules ?? []) if (rule.feedback?.recipeId) ids.add(rule.feedback.recipeId);
   }
   return [...ids].filter((id) => Boolean(registry.recipes[id]));
 }
@@ -167,7 +170,7 @@ export function generateCompactAgentContext(
 
   lines.push(`## 4. Project Screen Plan & Mockup Status (Planned: ${plannedScreens.length}, Ready: ${flow.screens.length}, Pending: ${pendingScreens.length})`);
   if (pendingScreens.length > 0) {
-    lines.push(`### Pending Screens (Author with current Design Tokens -> \`gdt-workspace/screens/<id>.json\`)`);
+    lines.push(`### Pending Screens (Author with current Design Tokens -> \`screens/<id>.html\`)`);
     for (const p of pendingScreens) {
       const noteText = p.notes ? ` — Notes: ${p.notes}` : '';
       lines.push(`- \`${p.id}\` **${p.name}** (Category: \`${p.category}\`, Catalog: \`${p.catalogId}\`, Layer: \`${p.layer}\`)${noteText}`);
@@ -219,7 +222,8 @@ export function generateCompactAgentContext(
 export function buildHandoffBundle(
   registry: GdtRegistry,
   spec: ProjectCompositionSpec,
-  feedbackDoc?: FeedbackDocument
+  feedbackDoc?: FeedbackDocument,
+  assets?: GuideAssets
 ): HandoffBundle {
   const ds = composeDesignSystem(registry, spec);
   const report = validateProject(registry, spec);
@@ -249,11 +253,13 @@ export function buildHandoffBundle(
   }
 
   const filteredRecipes: Record<string, unknown> = {};
+  const resolvedTiming: Record<string, RecipeTimingSummary> = {};
   const referencedSoundIds = new Set<string>();
   for (const rId of referencedRecipeIds) {
     const r = registry.recipes[rId];
     if (r) {
       filteredRecipes[rId] = r;
+      resolvedTiming[rId] = summarizeRecipeTiming(r, ds);
       for (const t of r.tracks) {
         if (t.kind === 'synth') referencedSoundIds.add(t.soundEventId);
       }
@@ -297,12 +303,12 @@ export function buildHandoffBundle(
       ) + '\n',
     'flow-graph.json': JSON.stringify({ flowGraph: flow, screens: expandedScreens }, null, 2) + '\n',
     'recipes.bundle.json':
-      JSON.stringify({ recipes: filteredRecipes, soundEvents: filteredSoundEvents }, null, 2) + '\n',
+      JSON.stringify({ recipes: filteredRecipes, resolvedTiming, soundEvents: filteredSoundEvents }, null, 2) + '\n',
     'ui-feedback.json': JSON.stringify(fb, null, 2) + '\n',
     'AGENT_HANDOFF.md': agentMarkdown + '\n',
   };
 
-  Object.assign(files, generateImplementationGuide(registry, spec));
+  Object.assign(files, generateImplementationGuide(registry, spec, assets));
 
   for (const exp of exportTargetTokens(registry, spec, 'all')) {
     files[exp.relativePath] = exp.content;

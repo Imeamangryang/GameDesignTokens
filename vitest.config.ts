@@ -9,6 +9,7 @@ export default defineConfig({
       '@gdt/director': resolve(__dirname, 'packages/director/src/index.ts'),
       '@gdt/renderer-web': resolve(__dirname, 'packages/renderer-web/src/index.ts'),
       '@gdt/handoff': resolve(__dirname, 'packages/handoff/src/index.ts'),
+      '@gdt/workspace': resolve(__dirname, 'packages/workspace/src/index.ts'),
     },
   },
   test: {

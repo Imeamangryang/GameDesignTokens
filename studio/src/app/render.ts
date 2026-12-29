@@ -1,6 +1,14 @@
 import { getProjectPlannedScreens } from '@gdt/core';
-import { computeCustomScreenSourceSig } from '@gdt/renderer-web';
+import { buildSharedPartsCss, computeCustomScreenSourceSig } from '@gdt/renderer-web';
 import { icon } from '../icons.js';
+import { renderListButtonHtml } from '../features/feedback/view.js';
+import { createTokenListScroll } from '../features/playground/token-list-scroll.js';
+import { patchAuthoredParts } from '../features/playground/authored-parts-frame.js';
+import {
+  renderAuthoredPartsHtml,
+  renderPartSourceSwitch,
+  showsAuthoredParts,
+} from '../features/playground/authored-parts-view.js';
 import { renderInteractivePlaygroundHtml } from '../features/playground/view.js';
 import { renderExportModalDialogHtml } from './export-view.js';
 import {
@@ -29,7 +37,9 @@ export function createStudioRenderer({
 }: Pick<StudioContext, 'root' | 'state' | 'clock' | 'syncClockFrameToDom'>): () => void {
   let stageResizeObserver: ResizeObserver | null = null;
   let busyStartedAt: number | null = null;
+  let topbarHtml = '';
   let busyTimer: number | null = null;
+  const labListScroll = createTokenListScroll(state.pg);
 
   function syncBusyElapsedTimer(): void {
     if (state.aiBusyLabel) {
@@ -147,7 +157,7 @@ export function createStudioRenderer({
 
     if (
       existingIframe.dataset.screenId !== authoredScreen.id ||
-      existingIframe.dataset.screenSig !== computeCustomScreenSourceSig(authoredScreen)
+      existingIframe.dataset.screenSig !== computeCustomScreenSourceSig(authoredScreen, buildSharedPartsCss(state.ds))
     ) {
       return false;
     }
@@ -157,12 +167,14 @@ export function createStudioRenderer({
     const toolbarEl = document.getElementById('gdt-sv-stage-toolbar');
     const outerEl = document.getElementById('gdt-screen-stage-outer');
     const overlayEl = document.getElementById('gdt-sv-fb-overlay');
+    const rawValuesEl = document.getElementById('gdt-sv-raw-values');
     const motionBarEl = document.getElementById('gdt-sv-motion-bar-slot');
     const drawerEl = document.getElementById('gdt-sv-drawer-slot');
     if (
       !bodyEl ||
       !sidebarEl ||
       !toolbarEl ||
+      !rawValuesEl ||
       !outerEl ||
       !overlayEl ||
       !motionBarEl ||
@@ -183,6 +195,7 @@ export function createStudioRenderer({
     outerEl.dataset.motionTier = parts.outerMotionTier;
     sidebarEl.innerHTML = parts.sidebarInnerHtml;
     toolbarEl.innerHTML = parts.toolbarInnerHtml;
+    rawValuesEl.innerHTML = parts.rawValuesHtml;
     overlayEl.innerHTML = parts.overlayInnerHtml;
     motionBarEl.innerHTML = parts.motionBarHtml;
     drawerEl.innerHTML = parts.drawerHtml;
@@ -207,63 +220,14 @@ export function createStudioRenderer({
     return true;
   }
 
-  function render(): void {
-    const cs = clock.getState();
-
-    if (state.aiBusyLabel && busyStartedAt === null) {
-      busyStartedAt = Date.now();
-    }
-    const elapsedNow =
-      state.aiBusyLabel && busyStartedAt !== null
-        ? Math.max(0, Math.floor((Date.now() - busyStartedAt) / 1000))
-        : 0;
-
-    // Fast-path: Surgically patch Stage 04 without ever touching/reloading the sandboxed iframe
-    if (tryPatchStage04ZeroReload(cs, elapsedNow)) {
-      return;
-    }
-
-    const prevConceptScroll = document.getElementById('gdt-concept-scroll')?.scrollTop ?? 0;
-    const prevSheetScroll = document.getElementById('gdt-sheet-scroll')?.scrollTop ?? 0;
-    const prevPgScroll = document.getElementById('gdt-pg-scroll')?.scrollTop ?? 0;
-    const prevSvListScroll = document.querySelector('.gdt-sv-screen-list')?.scrollTop ?? 0;
-    const prevPickerScroll = document.getElementById('gdt-sp-scroll')?.scrollTop ?? 0;
-
-    let stageBodyHtml = '';
-    if (state.stage === 1) {
-      stageBodyHtml = renderConceptStudioHtml({
-        registry: state.registry,
-        project: state.project,
-        session: state.draftSession,
-        feedbackInput: state.draftFeedbackInput,
-        showMixedPreview: state.showMixedDraftPreview,
-        chatHistoryOpen: state.chatHistoryOpen,
-        localMode: state.localMode,
-        canSkipToTokens: state.hasCompletedTasteOnce,
-        aiMode: state.aiMode,
-        selectedCli: state.selectedCli,
-        aiStatus: state.aiStatus,
-        aiBusyLabel: state.aiBusyLabel,
-      });
-    } else if (state.stage === 2) {
-      stageBodyHtml = renderTokenSystemSheetHtml({
-        ds: state.ds,
-        activeSection: state.activeTokenSection,
-        editingTokenPath: state.editingTokenPath,
-      });
-    } else if (state.stage === 3) {
-      stageBodyHtml = renderInteractivePlaygroundHtml(state.ds, state.pg, state.editingTokenPath);
-    } else {
-      stageBodyHtml = renderScreenViewerHtml(buildScreenViewerOptions(cs));
-    }
-
+  function renderTopbarHtml(): string {
     const aiChip = getAiConnectionChipMeta(state.aiMode, state.selectedCli, state.aiStatus);
     const wsPath = state.aiStatus?.mcp.workspaceDir ?? state.workspaceDir ?? '';
     const wsName =
       state.aiStatus?.mcp.workspaceName ||
       (wsPath ? wsPath.split(/[\\/]/).filter(Boolean).pop() ?? wsPath : '');
 
-    root.innerHTML = `
+    return `
       <header class="gdt-topbar">
         <div class="gdt-topbar-left">
           <div class="gdt-brand-mark">GDT</div>
@@ -328,11 +292,98 @@ export function createStudioRenderer({
           >
             ${icon(state.muted ? 'volumeOff' : 'volume', 15)}
           </button>
+          <button type="button" class="gdt-btn sm" data-open-assets="1">
+            ${icon('folder', 13)} 리소스
+          </button>
           <button type="button" class="gdt-btn primary sm" data-open-export="1">
             ${icon('download', 13)} 내보내기
           </button>
         </div>
       </header>
+      ${
+        state.stage === 2 || state.stage === 3
+          ? `<div class="gdt-next-step">
+              <span>다음은 이 토큰과 부품으로 만들 화면을 고르는 단계입니다.</span>
+              <button type="button" class="gdt-btn primary lg" data-open-screen-picker="1">화면 고르기 ${icon('chevronRight', 14)}</button>
+            </div>`
+          : ''
+      }
+    `;
+  }
+
+  /** A token edit in the lab must not reload the parts page */
+  function tryPatchAuthoredParts(elapsedNow: number): boolean {
+    const modalOpen = state.aiModalOpen || state.exportModalOpen || document.querySelector('.gdt-modal-backdrop');
+    if (state.stage !== 3 || modalOpen || topbarHtml !== renderTopbarHtml()) return false;
+    labListScroll.remember();
+    if (!patchAuthoredParts(state)) return false;
+    labListScroll.restore();
+    const busySlot = document.getElementById('gdt-ai-busy-slot');
+    if (busySlot) busySlot.innerHTML = renderBusyBarInnerHtml(elapsedNow);
+    const toastSlot = document.getElementById('gdt-toast-slot');
+    if (toastSlot) toastSlot.innerHTML = renderToastInnerHtml();
+    syncBusyElapsedTimer();
+    return true;
+  }
+
+  function render(): void {
+    const cs = clock.getState();
+
+    if (state.aiBusyLabel && busyStartedAt === null) {
+      busyStartedAt = Date.now();
+    }
+    const elapsedNow =
+      state.aiBusyLabel && busyStartedAt !== null
+        ? Math.max(0, Math.floor((Date.now() - busyStartedAt) / 1000))
+        : 0;
+
+    // Fast-path: Surgically patch Stage 04 without ever touching/reloading the sandboxed iframe
+    if (tryPatchStage04ZeroReload(cs, elapsedNow) || tryPatchAuthoredParts(elapsedNow)) {
+      return;
+    }
+
+    const prevConceptScroll = document.getElementById('gdt-concept-scroll')?.scrollTop ?? 0;
+    const prevSheetScroll = document.getElementById('gdt-sheet-scroll')?.scrollTop ?? 0;
+    labListScroll.remember();
+    const prevPgScroll = document.getElementById('gdt-pg-scroll')?.scrollTop ?? 0;
+    const prevSvListScroll = document.querySelector('.gdt-sv-screen-list')?.scrollTop ?? 0;
+    const prevPickerScroll = document.getElementById('gdt-sp-scroll')?.scrollTop ?? 0;
+
+    let stageBodyHtml = '';
+    if (state.stage === 1) {
+      stageBodyHtml = renderConceptStudioHtml({
+        registry: state.registry,
+        project: state.project,
+        session: state.draftSession,
+        feedbackInput: state.draftFeedbackInput,
+        showMixedPreview: state.showMixedDraftPreview,
+        chatHistoryOpen: state.chatHistoryOpen,
+        localMode: state.localMode,
+        canSkipToTokens: state.hasCompletedTasteOnce,
+        aiMode: state.aiMode,
+        selectedCli: state.selectedCli,
+        aiStatus: state.aiStatus,
+        aiBusyLabel: state.aiBusyLabel,
+      });
+    } else if (state.stage === 2) {
+      stageBodyHtml = renderTokenSystemSheetHtml({
+        ds: state.ds,
+        recipes: state.registry.recipes,
+        activeSection: state.activeTokenSection,
+        editingTokenPath: state.editingTokenPath,
+      });
+    } else if (state.stage === 3) {
+      const barTools = `${renderPartSourceSwitch(state.ds, state.pg)}${renderListButtonHtml(state.feedback)}`;
+      stageBodyHtml = showsAuthoredParts(state.ds, state.pg)
+        ? renderAuthoredPartsHtml(state.ds, state.editingTokenPath, barTools)
+        : renderInteractivePlaygroundHtml(state.ds, state.pg, state.editingTokenPath, barTools);
+    } else {
+      stageBodyHtml = renderScreenViewerHtml(buildScreenViewerOptions(cs));
+    }
+
+    topbarHtml = renderTopbarHtml();
+    root.innerHTML = `
+      ${topbarHtml}
 
       ${stageBodyHtml}
 
@@ -372,6 +423,7 @@ export function createStudioRenderer({
     if (nextSheet && prevSheetScroll > 0) nextSheet.scrollTop = prevSheetScroll;
     const nextPg = document.getElementById('gdt-pg-scroll');
     if (nextPg && prevPgScroll > 0) nextPg.scrollTop = prevPgScroll;
+    labListScroll.restore();
     const nextSvList = document.querySelector('.gdt-sv-screen-list');
     if (nextSvList && prevSvListScroll > 0) nextSvList.scrollTop = prevSvListScroll;
     const nextPicker = document.getElementById('gdt-sp-scroll');

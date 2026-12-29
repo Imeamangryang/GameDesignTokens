@@ -1,13 +1,12 @@
 /**
  * @gdt/cli — Headless Agent-First & Developer CLI Engine (100% Usable Without GUI)
- * Supports: list, recommend, compose, tweak, set-token, add-compound, add-screen, add-recipe,
- *           scaffold, validate, audit, feedback, context, export, handoff, studio [--app]
+ * The page, the drafts-to-screens flow and file commands are added by scripts/portable/cli.mjs.
+ * Supports: list, recommend, compose, tweak, set-token, screen, add-compound, add-screen, add-recipe,
+ *           scaffold, validate, audit, feedback, context, export, handoff
  */
 
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_REGISTRY,
   GAME_UI_SCREEN_CATALOG,
@@ -17,14 +16,16 @@ import {
   composeDesignSystem,
   createDefaultComposition,
   createEmptyFeedbackDoc,
-  createEmptyRegistryOverlay,
   formatFeedbackForAgent,
   getPendingScreens,
   getProjectPlannedScreens,
   mergeRegistryOverlay,
   normalizeScreenCategory,
   recommendFromPrompt,
+  resetTokenOverrides,
   setFeedbackStatus,
+  setScreenPlan,
+  setTokenOverride,
   submitAgentFeedbackReview,
   syncProjectPlannedScreens,
   validateCustomCompound,
@@ -33,7 +34,6 @@ import {
   validateProject,
 } from '@gdt/core';
 import {
-  buildHandoffBundle,
   exportTargetTokens,
   generateCompactAgentContext,
   type ExportTargetId,
@@ -45,11 +45,22 @@ import type {
   GdtRegistry,
   LocaleScriptId,
   ProjectCompositionSpec,
-  RegistryOverlay,
   ScreenSpec,
   SituationRecipe,
   TokenValue,
 } from '@gdt/schema';
+import {
+  loadWorkspaceOverlay,
+  readScreens,
+  refreshScreens,
+  saveScreen,
+  withRawValueWarnings,
+  withScreenProblems,
+  writeHandoffFiles,
+} from '@gdt/workspace';
+import { describeScreenProblem, openScreenFile } from './screen-command.js';
+
+export { loadWorkspaceOverlay };
 
 export interface CliRunOptions {
   cwd?: string;
@@ -82,40 +93,13 @@ function parseFlags(args: string[]): { positional: string[]; flags: Record<strin
   return { positional, flags };
 }
 
-export function loadWorkspaceOverlay(cwd: string): RegistryOverlay {
-  const overlay = createEmptyRegistryOverlay();
-  const baseDir = resolve(cwd, 'gdt-workspace');
-  if (!existsSync(baseDir)) return overlay;
-
-  const loadKind = <T extends { id: string }>(subdir: string, bucket: Record<string, T>) => {
-    const dir = resolve(baseDir, subdir);
-    if (!existsSync(dir)) return;
-    for (const file of readdirSync(dir)) {
-      if (!file.endsWith('.json')) continue;
-      try {
-        const parsed = JSON.parse(readFileSync(resolve(dir, file), 'utf8')) as T;
-        if (parsed && typeof parsed.id === 'string') {
-          bucket[parsed.id] = parsed;
-        }
-      } catch {
-        // Ignore malformed file until explicitly validated
-      }
-    }
-  };
-
-  loadKind('compounds', overlay.compounds!);
-  loadKind('screens', overlay.screens!);
-  loadKind('recipes', overlay.recipes!);
-  return overlay;
-}
-
 export function loadMergedRegistry(cwd: string): GdtRegistry {
   return mergeRegistryOverlay(DEFAULT_REGISTRY, loadWorkspaceOverlay(cwd));
 }
 
 export function saveWorkspaceCustomArtifact(
   cwd: string,
-  kind: 'compounds' | 'screens' | 'recipes',
+  kind: 'compounds' | 'recipes',
   id: string,
   payload: unknown
 ): string {
@@ -134,9 +118,22 @@ export function loadOrCreateProject(cwd: string): ProjectCompositionSpec {
   return createDefaultComposition('graphite', 'action-rpg', 'GameUIProject');
 }
 
-export function saveProject(cwd: string, spec: ProjectCompositionSpec): string {
+/** Saves the project and brings the token block of every screen file up to date with it. */
+export function saveProject(
+  cwd: string,
+  spec: ProjectCompositionSpec,
+  onProblem: (message: string) => void = () => {}
+): string {
   const file = resolve(cwd, 'gdt.project.json');
   writeFileSync(file, JSON.stringify(spec, null, 2) + '\n', 'utf8');
+  try {
+    for (const problem of refreshScreens(cwd).problems) {
+      onProblem(`[gdt] [${problem.severity.toUpperCase()}] ${describeScreenProblem(problem)}`);
+    }
+  } catch (error) {
+    // The project is saved even when its tokens cannot be composed; the caller's validation explains why.
+    onProblem(`[gdt] [ERROR] 화면 파일을 갱신하지 못했습니다. ${String(error)}`);
+  }
   return file;
 }
 
@@ -155,11 +152,14 @@ export function saveFeedback(cwd: string, doc: FeedbackDocument): string {
 }
 
 export async function runCli(argv: string[], opts: CliRunOptions = {}): Promise<number> {
-  const cwd = opts.cwd ?? process.cwd();
   const out = opts.stdout ?? ((m: string) => console.log(m));
   const err = opts.stderr ?? ((m: string) => console.error(m));
 
   const { positional, flags } = parseFlags(argv);
+  if (flags.workspace !== undefined && (typeof flags.workspace !== 'string' || !flags.workspace.trim())) {
+    throw new Error('--workspace requires a folder');
+  }
+  const cwd = resolve(opts.cwd ?? process.cwd(), (flags.workspace as string) || (opts.cwd ? '.' : process.env.GDT_WORKSPACE_DIR || '.'));
   const cmd = positional[0] ?? 'help';
   const asJson = Boolean(flags.json);
   const registry = loadMergedRegistry(cwd);
@@ -167,23 +167,23 @@ export async function runCli(argv: string[], opts: CliRunOptions = {}): Promise<
   if (cmd === 'help' || flags.help) {
     out(`Game Design Tokens CLI (gdt) — Agent-First & Dual-Surface Game UI Toolkit
 
-Usage:
+Usage: gdt [--workspace <directory>] <command>
   gdt list [themes|blueprints|axes|recipes|screens|compounds|sounds|tokens] [--json]
   gdt recommend "<natural language game prompt>" [--apply] [--json]
   gdt compose [--theme <id>] [--blueprint <id>] [--name <project>] [--ergonomics <id>] [--script <id>]
   gdt tweak [--sharpness <0..1>] [--ornament <0..1>] [--weight <0..1>] [--juice <0..1>] [--warmth <0..1>] [--palette <id>] [--frame <id>] [--audio <id>]
   gdt set-token <tokenPath> '<jsonOrPrimitiveValue>' | gdt set-token --reset <tokenPath>
+  gdt screen <id> [--json]               Edit screens/<id>.html directly. Starts the file of a planned screen, checks an existing one
   gdt add-compound <jsonFile> [--json]
-  gdt add-screen <jsonFile> [--select] [--json]
-  gdt add-recipe <jsonFile> [--json]
+  gdt add-screen <jsonFile> [--select] [--json]   Import a ScreenSpec JSON (customHtml becomes screens/<id>.html)
+  gdt add-recipe <jsonFile> [--json]     Take times from clipToken/durationToken, fill usage & reducedFallback
   gdt scaffold [--screens <id1,id2,...>] [--json]
   gdt validate [--registry] [--json]
   gdt audit [--json]                     Token maturity audit (tiers, names, usage, behavior & overflow coverage)
   gdt feedback [list|prompt|review|resolve|reopen] [--id <fbId>] [--summary "<fix note>"] [--note "<reopen reason>"] [--json]
   gdt context
   gdt export [--target web-css|unreal-cpp|godot-tres|unity-uss|all] [--out <dir>] [--json]   Token value reference files (not engine adapters)
-  gdt handoff [--out <dir>] [--json]     Handoff pack with the engine-neutral implementation guide (guide/)
-  gdt studio [--app] [--port 5177]`);
+  gdt handoff [--out <dir>] [--copy-assets] [--json]     Handoff pack with the engine-neutral implementation guide (guide/)`);
     return 0;
   }
 
@@ -281,7 +281,7 @@ Usage:
     const recs = recommendFromPrompt(registry, prompt);
     const top = recs[0]!;
     if (flags.apply) {
-      const savedPath = saveProject(cwd, top.suggestedSpec);
+      const savedPath = saveProject(cwd, top.suggestedSpec, err);
       if (!asJson) out(`[gdt] Applied top recommendation to ${savedPath}`);
     }
     if (asJson) {
@@ -307,7 +307,7 @@ Usage:
     if (typeof flags.script === 'string') {
       spec.localeScript = flags.script as LocaleScriptId;
     }
-    const path = saveProject(cwd, spec);
+    const path = saveProject(cwd, spec, err);
     const ds = composeDesignSystem(registry, spec);
     if (asJson) {
       out(JSON.stringify({ savedTo: path, spec, harmonyWarnings: ds.harmonyWarnings }, null, 2));
@@ -322,6 +322,10 @@ Usage:
 
   if (cmd === 'tweak') {
     const spec = loadOrCreateProject(cwd);
+    if ((spec.taste || !spec.axes) && ['palette', 'frame', 'typography', 'motion', 'audio'].some((key) => key in flags)) {
+      err('이 프로젝트는 taste 방식입니다. 축 프리셋 대신 시안을 선택하거나 set-token을 사용하세요.');
+      return 1;
+    }
     const macroMap: Array<[string, keyof ProjectCompositionSpec['vibeMacros']]> = [
       ['sharpness', 'sharpness'],
       ['ornament', 'ornamentDensity'],
@@ -339,7 +343,7 @@ Usage:
         spec.axes[ax] = flags[ax] as string;
       }
     }
-    const path = saveProject(cwd, spec);
+    const path = saveProject(cwd, spec, err);
     const ds = composeDesignSystem(registry, spec);
     if (asJson) {
       out(JSON.stringify({ savedTo: path, vibeMacros: spec.vibeMacros, axes: spec.axes, harmonyWarnings: ds.harmonyWarnings }, null, 2));
@@ -362,9 +366,10 @@ Usage:
         err('Missing token path for --reset');
         return 1;
       }
-      delete spec.tokenOverrides[targetPath];
-      const saved = saveProject(cwd, spec);
-      if (asJson) out(JSON.stringify({ reset: targetPath, savedTo: saved }, null, 2));
+      const kept = resetTokenOverrides(registry, spec, targetPath).length === 0 && targetPath in spec.tokenOverrides;
+      const saved = saveProject(cwd, spec, err);
+      if (asJson) out(JSON.stringify({ reset: targetPath, ...(kept ? { kept } : {}), savedTo: saved }, null, 2));
+      else if (kept) out(`[gdt] Kept '${targetPath}': only this project defines it, so it has no default to go back to`);
       else out(`[gdt] Reset token override '${targetPath}' -> ${saved}`);
       return 0;
     }
@@ -384,9 +389,9 @@ Usage:
       parsedVal = (Number.isFinite(asNum) ? asNum : rawVal) as TokenValue;
     }
 
-    spec.tokenOverrides[tokenPath] = parsedVal;
+    setTokenOverride(spec, tokenPath, parsedVal);
     const report = validateProject(registry, spec);
-    const saved = saveProject(cwd, spec);
+    const saved = saveProject(cwd, spec, err);
     if (asJson) {
       out(JSON.stringify({ tokenPath, value: parsedVal, valid: report.valid, report, savedTo: saved }, null, 2));
     } else {
@@ -396,6 +401,27 @@ Usage:
       }
     }
     return report.valid ? 0 : 1;
+  }
+
+  if (cmd === 'screen') {
+    const id = positional[1];
+    if (!id) {
+      err('Usage: gdt screen <id>');
+      return 1;
+    }
+    const result = openScreenFile(cwd, registry, loadOrCreateProject(cwd), id);
+    const valid = !result.unreadable && Boolean(result.report?.valid);
+    if (asJson) {
+      out(JSON.stringify({ ...result, valid }, null, 2));
+    } else {
+      out(`[gdt] ${result.created ? 'Created' : 'Screen file'} ${result.path} (Valid: ${valid ? 'PASS' : 'FAIL'})`);
+      if (result.unreadable) out(`  [ERROR] ${result.unreadable}`);
+      for (const iss of result.report?.issues ?? []) {
+        out(`  [${iss.severity.toUpperCase()}] (${iss.rule}) ${iss.path}: ${iss.message}`);
+        out(`    -> Hint: ${iss.agentFixHint}`);
+      }
+    }
+    return valid ? 0 : 1;
   }
 
   if (cmd === 'add-compound' || cmd === 'add-screen' || cmd === 'add-recipe') {
@@ -440,7 +466,8 @@ Usage:
         }
         return 1;
       }
-      const saved = saveWorkspaceCustomArtifact(cwd, 'screens', screen.id, screen);
+      if (!existsSync(resolve(cwd, 'gdt.project.json'))) saveProject(cwd, spec);
+      const saved = saveScreen(cwd, screen).path;
       const planned = getProjectPlannedScreens(spec, registry);
       const existing = planned.find((p) => p.id === screen.id);
       if (flags.select || existing) {
@@ -457,7 +484,7 @@ Usage:
               },
             ];
         syncProjectPlannedScreens(spec, nextPlanned);
-        saveProject(cwd, spec);
+        saveProject(cwd, spec, err);
       }
       if (asJson) out(JSON.stringify({ saved: true, savedTo: saved, report }, null, 2));
       else out(`[gdt] Registered custom screen '${screen.id}' -> ${saved}`);
@@ -483,11 +510,8 @@ Usage:
   if (cmd === 'scaffold') {
     const spec = loadOrCreateProject(cwd);
     if (typeof flags.screens === 'string') {
-      spec.selectedScreens = flags.screens
-        .split(',')
-        .map((s) => s.trim())
-        .filter((s) => Boolean(registry.screens[s]));
-      saveProject(cwd, spec);
+      setScreenPlan(spec, registry, flags.screens.split(','));
+      saveProject(cwd, spec, err);
     }
     const plannedScreens = getProjectPlannedScreens(spec, registry);
     const pendingScreens = getPendingScreens(spec, registry);
@@ -513,7 +537,6 @@ Usage:
     if (flags.registry) {
       const results = Object.keys(DEFAULT_REGISTRY.themes).map((themeId) => {
         const s = createDefaultComposition(themeId, 'action-rpg', `RegistryCheck_${themeId}`);
-        s.axes.domains = ['domain-rarity', 'domain-combat', 'domain-tactical', 'domain-rhythm'];
         return { themeId, report: validateProject(DEFAULT_REGISTRY, s) };
       });
       const failed = results.filter((r) => !r.report.valid);
@@ -530,7 +553,11 @@ Usage:
     }
 
     const spec = loadOrCreateProject(cwd);
-    const report = validateProject(registry, spec);
+    const report = withRawValueWarnings(
+      withScreenProblems(validateProject(registry, spec), readScreens(cwd).problems),
+      registry,
+      spec
+    );
     if (asJson) {
       out(JSON.stringify(report, null, 2));
     } else {
@@ -637,53 +664,16 @@ Usage:
     const spec = loadOrCreateProject(cwd);
     const fb = loadOrCreateFeedback(cwd, spec.projectName);
     const outDir = resolve(cwd, typeof flags.out === 'string' ? flags.out : 'design-handoff');
-    mkdirSync(outDir, { recursive: true });
-    const bundle = buildHandoffBundle(registry, spec, fb);
-    for (const [filename, content] of Object.entries(bundle.files)) {
-      const dest = resolve(outDir, filename);
-      mkdirSync(dirname(dest), { recursive: true });
-      writeFileSync(dest, content, 'utf8');
-    }
+    const { bundle, files } = writeHandoffFiles(cwd, outDir, registry, spec, fb, {
+      copyAssets: Boolean(flags['copy-assets']),
+    });
     if (asJson) {
-      out(JSON.stringify({ outDir, manifest: bundle.manifest, files: Object.keys(bundle.files) }, null, 2));
+      out(JSON.stringify({ outDir, manifest: bundle.manifest, files }, null, 2));
     } else {
-      out(`[gdt] Exported Handoff Pack with implementation guide (${Object.keys(bundle.files).length} files) -> ${outDir}`);
-      for (const name of Object.keys(bundle.files)) out(`  • ${name}`);
+      out(`[gdt] Exported Handoff Pack with implementation guide (${files.length} files) -> ${outDir}`);
+      for (const name of files) out(`  • ${name}`);
     }
     return 0;
-  }
-
-  if (cmd === 'studio') {
-    const cliDir = dirname(fileURLToPath(import.meta.url));
-    const repoRoot = resolve(cliDir, '../../..');
-    const openApp = Boolean(flags.app);
-
-    if (openApp) {
-      const electronLauncher = resolve(repoRoot, 'studio/electron/launch.mjs');
-      out(`[gdt] Launching standalone Game Design Tokens Desktop App (Electron)...`);
-      const appProc = spawn(process.execPath, [electronLauncher], {
-        cwd: repoRoot,
-        env: { ...process.env, GDT_WORKSPACE_DIR: cwd },
-        stdio: 'inherit',
-      });
-      return await new Promise<number>((res) => {
-        appProc.on('exit', (code) => res(code ?? 0));
-      });
-    }
-
-    const port = Number(flags.port ?? 5177);
-    const url = `http://127.0.0.1:${port}`;
-    out(`[gdt] Starting Game Design Tokens Web Studio on ${url}...`);
-    const viteBin = resolve(repoRoot, 'node_modules/vite/bin/vite.js');
-    const proc = spawn(
-      process.execPath,
-      [viteBin, '--config', 'studio/vite.config.ts', '--host', '127.0.0.1', '--port', String(port)],
-      { cwd: repoRoot, stdio: 'inherit' }
-    );
-
-    return await new Promise<number>((res) => {
-      proc.on('exit', (code) => res(code ?? 0));
-    });
   }
 
   err(`Unknown command '${cmd}'. Run 'gdt help' for usage.`);

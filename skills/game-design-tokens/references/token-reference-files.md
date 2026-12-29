@@ -10,10 +10,10 @@ The files below only write resolved token values in common syntaxes so an implem
 
 ```bash
 # All four into ./exports/
-node packages/cli/dist/bin.js export --target all --out exports
+node packages/cli/dist/gdt.mjs export --target all --out exports
 
 # One syntax only
-node packages/cli/dist/bin.js export --target web-css --out src/styles
+node packages/cli/dist/gdt.mjs export --target web-css --out src/styles
 ```
 
 Or via MCP tool `export_target_adapter` (`target`: `"web-css"` | `"unreal-cpp"` | `"godot-tres"` | `"unity-uss"` | `"all"`). The tool keeps its historical name for compatibility.

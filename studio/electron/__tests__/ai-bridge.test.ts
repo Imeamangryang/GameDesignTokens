@@ -1,5 +1,8 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createDefaultComposition,
   materializeDraftSelectionToProject,
@@ -9,6 +12,7 @@ import type { UiStyleContract } from '@gdt/schema';
 
 const require = createRequire(import.meta.url);
 const aiBridge = require('../ai-bridge.cjs') as {
+  buildScreenResult: (run: Record<string, unknown>) => { ok: boolean; screen: Record<string, unknown> };
   DRAFT_SLOTS: Array<{
     letter: 'A' | 'B' | 'C' | 'D';
     idSuffix: string;
@@ -287,4 +291,178 @@ ${validCss}
 
     expect(next.conceptStyleReference?.styleContract).toEqual(contract);
   });
+});
+
+describe('screen result of an AI run', () => {
+  const behavior = { rules: [{ id: 'buy', target: '구매', input: 'confirm', result: '구매한다' }] };
+  const acts = [{ id: 'default', label: '기본', description: '진열대' }, { id: 'confirm', label: '확인 창', description: '구매 확인' }];
+  const existingScreen = { acts, description: '물건을 산다', behavior, fixtures: { standard: { gold: 10 }, empty: { gold: 0 } }, defaultBackdrop: 'town' };
+  const result = (screen: Record<string, unknown>) =>
+    aiBridge.buildScreenResult({
+      parsed: { screen: { customHtml: '<b>상점</b>', ...screen } },
+      payload: { screenPlan: { id: 'shop', name: '상점' }, existingScreen },
+    }).screen;
+
+  it('keeps what the AI did not return', () => {
+    expect(result({})).toMatchObject(existingScreen);
+  });
+
+  it('hands over new tokens and the count of values outside tokens next to the screen', () => {
+    const newTokens = { 'color.ink.deep': { $type: 'color', $value: { l: 0.2, c: 0, h: 0 } } };
+    const run = { parsed: { screen: { customHtml: '<b>상점</b>' } }, payload: { screenPlan: { id: 'shop' } } };
+    expect(aiBridge.buildScreenResult({ ...run, newTokens, rawValueCount: 0 })).toMatchObject({ newTokens, rawValueCount: 0 });
+    expect(aiBridge.buildScreenResult(run)).not.toHaveProperty('newTokens');
+  });
+
+  it('takes what the AI did return', () => {
+    const changed = result({ behavior: { rules: [] }, fixtures: { standard: { gold: 99 } } });
+    expect(changed.behavior).toEqual({ rules: [] });
+    expect(changed.fixtures).toMatchObject({ standard: { gold: 99 }, empty: { gold: 0 } });
+  });
+});
+
+describe('a workspace module from before the token check', () => {
+  const { setMockupsLoader } = require('../workspace-files.cjs') as { setMockupsLoader: (loader: () => unknown) => void };
+  const { runAiCliTask, setChatAgent } = require('../ai-bridge.cjs') as {
+    runAiCliTask: (run: Record<string, unknown>) => Promise<{ ok: boolean; warnings?: string[] }>;
+    setChatAgent: (agent: unknown) => void;
+  };
+  const readScreens = () => ({ screens: {} });
+  const run = async (bundle: Record<string, unknown>) => {
+    const workspaceDir = mkdtempSync(join(tmpdir(), 'gdt-bridge-test-'));
+    setMockupsLoader(() => bundle);
+    setChatAgent({
+      isWaiting: () => false,
+      run: async ({ cwd }: { cwd: string }) => {
+        writeFileSync(join(cwd, 'target/screen.html'), '<b>상점</b>');
+        return { ok: true };
+      },
+    });
+    try {
+      const payload = { screenPlan: { id: 'shop', name: '상점' }, previewShell: '<style>:root { }</style>' };
+      return await runAiCliTask({ cliId: 'chat', task: 'screen-mockup', workspaceDir, payload });
+    } finally {
+      setChatAgent(null);
+      rmSync(workspaceDir, { recursive: true, force: true });
+    }
+  };
+
+  it('says in the result that the values were not checked', async () => {
+    const old = await run({ readScreens });
+    expect(old.ok).toBe(true);
+    expect(old.warnings?.join()).toContain('검사하지 못했습니다');
+    expect((await run({ readScreens, findRawValues: () => [] })).warnings?.join()).not.toContain('검사하지 못했습니다');
+  }, 30000);
+});
+
+describe('concept drafts by the AI of the conversation', () => {
+  type Piece = { id: string; dir: string; prompt: string; stage: string; images: string[] };
+  const { runAiCliTask, setChatAgent, setVisualHelpers } = require('../ai-bridge.cjs') as {
+    runAiCliTask: (run: Record<string, unknown>) => Promise<{
+      ok: boolean;
+      canceled?: boolean;
+      drafts?: { id: string; previewCss: string }[];
+      styleContract?: { designThesis: string };
+    }>;
+    setChatAgent: (agent: unknown) => void;
+    setVisualHelpers: (helpers: Record<string, unknown>) => void;
+  };
+  const { createChatAgent } = require('../chat-agent.cjs') as {
+    createChatAgent: () => {
+      next: (waitMs: number) => Promise<{ work: Piece[] | null }>;
+      finish: (answer: { id: string; ok: boolean }) => boolean;
+      cancel: (jobId: string) => number;
+    };
+  };
+  const css = (color: string) => `.panel { color: ${color}; padding: 8px; }\n`.repeat(4);
+  const contract = {
+    sourceSummary: '요약',
+    designThesis: '굵은 외곽선',
+    uiRegions: [{ refIndex: 0, x: 0.1, y: 0.1, w: 0.4, h: 0.4, label: '버튼' }],
+  };
+
+  let workspaceDir: string;
+  let agent: ReturnType<typeof createChatAgent>;
+  let done: ReturnType<typeof runAiCliTask>;
+  beforeEach(() => {
+    workspaceDir = mkdtempSync(join(tmpdir(), 'gdt-bridge-drafts-'));
+    writeFileSync(join(workspaceDir, 'ref.png'), 'reference');
+    agent = createChatAgent();
+    setChatAgent(agent);
+    const save = (path: string) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, 'picture');
+    };
+    setVisualHelpers({
+      cropReferenceRegions: async (_images: string[], _regions: unknown[], outDir: string) => {
+        save(join(outDir, 'ui-crop-1.png'));
+        return [{ path: join(outDir, 'ui-crop-1.png'), label: '버튼', refIndex: 0 }];
+      },
+      captureSpecimenPng: async ({ outPath }: { outPath: string }) => {
+        save(outPath);
+        return { ok: true, path: outPath };
+      },
+    });
+    done = runAiCliTask({
+      cliId: 'chat',
+      task: 'drafts',
+      jobId: 'job',
+      workspaceDir,
+      payload: { prompt: '낚시 게임', round: 1, references: [{ workspacePath: 'ref.png', name: 'ref' }] },
+    });
+  });
+  afterEach(() => {
+    setChatAgent(null);
+    rmSync(workspaceDir, { recursive: true, force: true });
+  });
+
+  /** Takes what is in line, checks that every picture is there, and answers */
+  const answer = async (write: (piece: Piece, index: number) => string) => {
+    const work = (await agent.next(5000)).work!;
+    for (const [index, piece] of work.entries()) {
+      for (const image of piece.images) {
+        expect(existsSync(image)).toBe(true);
+        expect(image.startsWith(workspaceDir)).toBe(true);
+        expect(piece.prompt).toContain(`filePath="${image}"`);
+      }
+      expect(piece.prompt).toContain('answer.txt');
+      expect(piece.prompt).not.toContain('Do NOT run any tools');
+      writeFileSync(join(piece.dir, 'answer.txt'), write(piece, index));
+    }
+    for (const { id } of work) expect(agent.finish({ id, ok: true })).toBe(true);
+    return work;
+  };
+  const materialOf = (work: Piece[]) => work.map((piece) => [piece.stage, piece.images.map((path) => basename(path))]);
+
+  it('goes through contract, crops, four drafts and four corrections', async () => {
+    const first = await answer(() => JSON.stringify(contract));
+    expect(materialOf(first)).toEqual([['create', ['ref.png']]]);
+
+    const drafts = await answer(
+      (_piece, i) =>
+        `<<<META>>>\n{"title":"시안 ${i}","pillars":{}}\n<<<HTML>>>\n<div class="panel">${i}</div>\n<<<CSS>>>\n${css('red')}<<<END>>>`
+    );
+    expect(materialOf(drafts)).toEqual(Array(4).fill(['create', ['ui-crop-1.png']]));
+    expect(drafts.every((piece) => piece.prompt.includes('굵은 외곽선'))).toBe(true);
+
+    const reviews = await answer((_piece, i) => `<<<CSS>>>\n${css(`#00000${i}`)}<<<END>>>`);
+    expect(materialOf(reviews)).toEqual(
+      ['a', 'b', 'c', 'd'].map((slot) => ['review', ['ui-crop-1.png', `draft-r1-${slot}.png`]])
+    );
+
+    const result = await done;
+    expect(result.ok).toBe(true);
+    expect(result.styleContract?.designThesis).toBe('굵은 외곽선');
+    expect(result.drafts?.map((draft) => draft.id)).toEqual(['r1-a', 'r1-b', 'r1-c', 'r1-d']);
+    result.drafts?.forEach((draft, i) => expect(draft.previewCss).toContain(`#00000${i}`));
+    expect(readdirSync(join(workspaceDir, 'gdt-workspace/.work'))).toEqual([]);
+  }, 30000);
+
+  it('drops all four drafts when it is canceled', async () => {
+    await answer(() => JSON.stringify(contract));
+    expect((await agent.next(5000)).work).toHaveLength(4);
+    expect(agent.cancel('job')).toBe(4);
+    expect(await done).toMatchObject({ ok: false, canceled: true });
+    expect(readdirSync(join(workspaceDir, 'gdt-workspace/.work'))).toEqual([]);
+  }, 30000);
 });

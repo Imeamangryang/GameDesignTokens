@@ -8,11 +8,13 @@ A finished mockup is not enough to re-implement a screen elsewhere. In a real 44
 
 GDT answers with data that makes the guide fall out of the mockup.
 
+**Porting principle**: `screens/<id>.html` is the source of truth for re-implementation. The guide points at it, and must not contain guessed details. When the two disagree, or the guide is silent, read the HTML; if the HTML does not say either, ask instead of filling the gap.
+
 ---
 
 ## 1. Behavior contract (`ScreenSpec.behavior`)
 
-Write it for every screen, **especially free-form `customHtml`/`customJs` mockups**, by reading the mockup's real handlers, guards, failure/cancel branches, and focus return paths. Never guess.
+Write it in the `gdt-screen` JSON block of every `screens/<id>.html`, by reading the mockup's real handlers, guards, failure/cancel branches, and focus return paths. Never guess.
 
 ```json
 "behavior": {
@@ -59,8 +61,10 @@ Validator (`behavior-contract` rule): missing contract, empty check, empty rules
 
 - `guide/README.md`: screens & flow, maturity table, engine divergence notes, acceptance criteria, implementation process.
 - `guide/screens/<id>.md`: overview, structure (size rules, not coordinates), tokens by role, states, behavior (checks + control defaults + rule table), overflow + worst-case samples, choreography, acceptance checklist.
+  - Choreography prints times resolved for the project theme next to the clip and duration token names, plus when to use each recipe, interruption, reduced motion and stagger, then a table of the clips used. Bind the tokens; the milliseconds are for checking.
 - `guide/behavior.json`: the same behavior data for machines.
+- `recipes.bundle.json`: recipes as authored, with `resolvedTiming` holding the start and duration of every track for this theme.
 
 ## 5. Feedback defect classes
 
-When filing or triaging feedback, set `defectClass`: `text-break`, `layout-break`, `aesthetic-loss`, `missing-or-malfunction` (failures — must fix) or `tolerance` (allowed difference — do not spend fix time; confirm with the human).
+Feedback made by an agent may set `defectClass`: `text-break`, `layout-break`, `aesthetic-loss`, `missing-or-malfunction` (failures — must fix) or `tolerance` (allowed difference — do not spend fix time; confirm with the human).

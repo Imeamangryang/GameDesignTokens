@@ -7,15 +7,17 @@ import {
 import type { StudioExportTab } from './export-view.js';
 import type { StudioStage } from './state.js';
 import type { StudioContext } from './context.js';
+import { goToStage } from './go-to-stage.js';
 import { syncCoachmarkOverlay } from './coachmark.js';
 import {
   cancelAiTask,
   fetchAiStatus,
-  saveAiPreferences,
+  getCliShortLabel,
   type AiConnectionMode,
   type LocalCliId,
 } from './ai-client.js';
-import { loadWorkspaceState } from '../workspace-sync.js';
+import { applyAiStatus, pickAi } from './ai-choice.js';
+import { describeNewScreenProblems, loadWorkspaceState } from '../workspace-sync.js';
 import { handleTokenClick } from '../features/tokens/handlers.js';
 import { handleTokenDrawerInput } from '../features/tokens/drawer-handlers.js';
 import {
@@ -34,18 +36,13 @@ export function bindStudioEvents(context: StudioContext): void {
   async function refreshAiStatusAndRender(notify = false): Promise<void> {
     const status = await fetchAiStatus();
     if (status) {
-      state.aiStatus = status;
-      state.workspaceDir = status.mcp.workspaceDir;
+      applyAiStatus(state, status);
       const available = status.clis.filter((c) => c.available);
-      if (available.length > 0 && !available.some((c) => c.id === state.selectedCli)) {
-        state.selectedCli = available[0]!.id;
-        saveAiPreferences(state.aiMode, state.selectedCli);
-      }
       render();
       if (notify) {
         showToast(
           available.length > 0
-            ? `로컬 AI 도우미 ${available.length}개(${available.map((c) => c.id).join(', ')}) 연결됨`
+            ? `AI 도우미 ${available.length}개(${available.map((c) => getCliShortLabel(c.id)).join(', ')}) 연결됨`
             : '설치된 로컬 AI가 없어 바로 체험 모드(내장 엔진)로 사용할 수 있습니다.'
         );
       }
@@ -79,19 +76,13 @@ export function bindStudioEvents(context: StudioContext): void {
     // Topbar Stage Navigation
     if (btn.dataset.gotoStage) {
       const nextStage = Number(btn.dataset.gotoStage) as StudioStage;
-      state.stage = nextStage;
-      state.editingTokenPath = null;
-      state.exportModalOpen = false;
-      state.aiModalOpen = false;
-      state.coachmarkStep = 0;
-      state.coachmarkForcedOpen = false;
-      state.pendingPinCoords = null;
-      if (nextStage === 4) {
-        const rec = state.registry.recipes[state.stageRecipeId];
-        if (rec) clock.triggerRecipe(rec, { autoPlay: false });
-      }
-      playSfx('ui.tabSwitch');
-      render();
+      goToStage(context, nextStage);
+      return;
+    }
+
+    if (btn.dataset.openScreenPicker) {
+      state.screenPickerOpen = true;
+      goToStage(context, 4);
       return;
     }
 
@@ -114,10 +105,13 @@ export function bindStudioEvents(context: StudioContext): void {
           const reloaded = await loadWorkspaceState();
           state.workspaceDir = picked.dir;
           state.overlay = reloaded.overlay;
+          state.screenVersions = reloaded.screenVersions;
           state.registry = mergeRegistryOverlay(DEFAULT_REGISTRY, state.overlay);
           state.project = reloaded.project;
           state.feedback = reloaded.feedback;
           state.draftSession = reloaded.draftSession;
+          state.hasCompletedTasteOnce = reloaded.hasExistingProject;
+          if (!reloaded.hasExistingProject) state.stage = 1;
           const planned = getProjectPlannedScreens(state.project, state.registry);
           state.activeScreenId = planned[0]?.id ?? null;
           state.activeActId = state.activeScreenId
@@ -128,7 +122,7 @@ export function bindStudioEvents(context: StudioContext): void {
           clock.setDesignSystem(state.ds);
           await refreshAiStatusAndRender(false);
           render();
-          showToast(`작업 폴더를 변경했습니다: ${picked.dir}`);
+          showToast(describeNewScreenProblems(reloaded.screenProblems) ?? `작업 폴더를 변경했습니다: ${picked.dir}`);
         }
       } else {
         state.aiModalOpen = true;
@@ -162,20 +156,17 @@ export function bindStudioEvents(context: StudioContext): void {
     }
     if (btn.dataset.setAiMode) {
       const nextMode = btn.dataset.setAiMode as AiConnectionMode;
-      state.aiMode = nextMode;
-      saveAiPreferences(state.aiMode, state.selectedCli);
+      pickAi(state, { mode: nextMode });
       playSfx('ui.tabSwitch');
       render();
       return;
     }
     if (btn.dataset.selectAiCli) {
       const cliId = btn.dataset.selectAiCli as LocalCliId;
-      state.aiMode = 'cli';
-      state.selectedCli = cliId;
-      saveAiPreferences(state.aiMode, state.selectedCli);
+      pickAi(state, { mode: 'cli', cliId });
       playSfx('ui.press');
       render();
-      showToast(`${cliId.toUpperCase()} 로컬 CLI로 설정되었습니다.`);
+      showToast(`이제 ${getCliShortLabel(cliId)}가 작업합니다.`);
       return;
     }
     if (btn.dataset.copyText) {

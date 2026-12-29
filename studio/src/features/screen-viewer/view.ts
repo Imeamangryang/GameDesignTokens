@@ -43,6 +43,10 @@ import {
   describeScreenNode,
   findScreenNodeInTree,
 } from './viewport.js';
+import { renderListButtonHtml } from '../feedback/view.js';
+import { getKnownAssetIds } from '../assets/known-assets.js';
+import { getMakeProgress, getScreenMakeStatus } from './make-queue.js';
+import { renderScreenRawValues } from './screen-raw-values.js';
 
 export const findScreenNodeById = findScreenNodeInTree;
 
@@ -196,7 +200,43 @@ export function renderCatalogGridHtml(opts: {
   return sectionsHtml;
 }
 
+function renderMakeAllButton(pendingCount: number, isBusy: boolean): string {
+  if (pendingCount === 0) return '';
+  return `<button
+      type="button"
+      class="gdt-btn primary sm"
+      data-make-pending-screens="1"
+      title="아직 만들지 않은 화면을 하나씩 차례로 만듭니다"
+      ${isBusy ? 'disabled' : ''}
+    >${icon('spark', 13)} 화면 ${pendingCount}개 ${pendingCount > 1 ? '모두 ' : ''}만들기</button>`;
+}
+
+function renderMakeProgressHtml(): string {
+  const progress = getMakeProgress();
+  if (!progress) return '';
+  return `
+    <div class="gdt-sv-make-progress" role="status">
+      <span>${progress.position}/${progress.total} 만드는 중 · 남은 화면 ${progress.remaining}개</span>
+      <button type="button" class="gdt-btn xs" data-cancel-ai-task="1">멈추기</button>
+    </div>
+  `;
+}
+
+function renderScreenStatusHtml(screenId: string, isReady: boolean): string {
+  const make = getScreenMakeStatus(screenId);
+  if (make?.status === 'making') return '<span class="scr-status making">만드는 중</span>';
+  if (make?.status === 'waiting') return '<span class="scr-status pending">차례 대기</span>';
+  if (make?.status === 'failed') {
+    return `<span class="scr-status failed" title="${escapeHtml(make.error)}">실패</span>`;
+  }
+  return `<span class="scr-status ${isReady ? 'ready' : 'pending'}">${isReady ? '구성됨' : '대기'}</span>`;
+}
+
 function renderScreenPickerHtml(opts: {
+  /** Made from the confirmed draft */
+  hasParts: boolean;
+  pendingCount: number;
+  isBusy: boolean;
   plannedScreens: PlannedScreenSpec[];
   registry: GdtRegistry;
   category: ScreenCatalogCategoryId | 'all';
@@ -221,12 +261,22 @@ function renderScreenPickerHtml(opts: {
     <main class="gdt-sv-center gdt-sp-main">
       <div class="gdt-sp-header">
         <div class="gdt-sp-header-top">
-          <h2>내 게임 화면 선택 · 추가</h2>
+          <div>
+            <h2>만들 화면을 골라 주세요</h2>
+            ${
+              opts.hasParts
+                ? `<p>토큰과 부품이 준비됐습니다. <button type="button" class="gdt-btn sm" data-goto-stage="3">부품 먼저 보기</button></p>`
+                : ''
+            }
+          </div>
           ${
             plannedScreens.length > 0
-              ? `<button type="button" class="gdt-btn primary sm" data-close-screen-picker="1">
-                  ${icon('check', 13)} 선택 완료 (${plannedScreens.length})
-                </button>`
+              ? `<div class="gdt-sp-header-actions">
+                  <button type="button" class="gdt-btn sm ${opts.pendingCount > 0 ? '' : 'primary'}" data-close-screen-picker="1">
+                    ${icon('check', 13)} 선택 완료 (${plannedScreens.length})
+                  </button>
+                  ${renderMakeAllButton(opts.pendingCount, opts.isBusy)}
+                </div>`
               : ''
           }
         </div>
@@ -591,8 +641,22 @@ function renderSlimTimelineBarHtml(opts: {
   `;
 }
 
+function renderSceneBackdropToggle(plan: PlannedScreenSpec): string {
+  return `
+    <label class="gdt-scene-backdrop" title="다음 생성·반영 때 적용됩니다">
+      <input
+        type="checkbox"
+        id="gdt-scene-backdrop"
+        data-screen-id="${escapeHtml(plan.id)}"
+        ${plan.sceneBackdrop ? 'checked' : ''}
+      />
+      배경 장면 포함
+    </label>
+  `;
+}
+
 function renderMinimalFeedbackDrawerHtml(opts: {
-  screenId: string;
+  plan: PlannedScreenSpec;
   isPendingScreen: boolean;
   openItems: FeedbackItem[];
   resolvedRoot: ScreenNode | null;
@@ -605,7 +669,7 @@ function renderMinimalFeedbackDrawerHtml(opts: {
   isBusy: boolean;
 }): string {
   const {
-    screenId,
+    plan,
     isPendingScreen,
     openItems,
     resolvedRoot,
@@ -618,6 +682,7 @@ function renderMinimalFeedbackDrawerHtml(opts: {
     isBusy,
   } = opts;
 
+  const screenId = plan.id;
   const canApply = openItems.length > 0 || feedbackOverallNote.trim().length > 0;
 
   return `
@@ -737,6 +802,7 @@ function renderMinimalFeedbackDrawerHtml(opts: {
           value="${escapeHtml(feedbackOverallNote)}"
           placeholder="전체 메모 (선택)"
         />
+        ${isPendingScreen ? '' : renderSceneBackdropToggle(plan)}
         <div class="gdt-sv-pin-foot-actions">
           ${
             cliLabel
@@ -768,6 +834,7 @@ function renderPendingScreenView(opts: {
   pinMode: boolean;
   feedbackSidebarOpen: boolean;
   openPinsForScreen: FeedbackItem[];
+  listButtonHtml: string;
   screenGenNote: string;
   cliLabel: string | null;
   isBusy: boolean;
@@ -783,11 +850,12 @@ function renderPendingScreenView(opts: {
     cliLabel,
     isBusy,
   } = opts;
+  const failure = getScreenMakeStatus(plan.id);
   const noteTrim = screenGenNote.trim();
   const singlePrompt = noteTrim
-    ? `현재 gdt.project.json의 디자인 토큰을 적용해서 '${plan.name}'(${plan.id}) 화면 목업을 gdt-workspace/screens/${plan.id}.json에 구성해줘. 추가 요청: ${noteTrim}`
-    : `현재 gdt.project.json의 디자인 토큰을 적용해서 '${plan.name}'(${plan.id}) 화면 목업을 gdt-workspace/screens/${plan.id}.json에 구성해줘.`;
-  const batchPrompt = `현재 gdt.project.json의 디자인 토큰과 미완성 화면 목록(gdt list screens --pending)을 확인해서 대기 중인 ${pendingCount}개 화면 목업을 gdt-workspace/screens/에 구성해줘.`;
+    ? `현재 gdt.project.json의 디자인 토큰을 적용해서 '${plan.name}'(${plan.id}) 화면 목업을 screens/${plan.id}.html에 만들거나 수정하고, 끝나면 gdt html을 실행해줘. 추가 요청: ${noteTrim}`
+    : `현재 gdt.project.json의 디자인 토큰을 적용해서 '${plan.name}'(${plan.id}) 화면 목업을 screens/${plan.id}.html에 만들거나 수정하고, 끝나면 gdt html을 실행해줘.`;
+  const batchPrompt = `현재 gdt.project.json의 디자인 토큰과 미완성 화면 목록(gdt list screens --pending)을 확인해서 대기 중인 ${pendingCount}개 화면 목업을 각각 screens/<id>.html로 만들고, 끝나면 gdt html을 실행해줘.`;
 
   return `
     <main class="gdt-sv-center">
@@ -820,6 +888,7 @@ function renderPendingScreenView(opts: {
               : ''
           }
           ${renderModeSwitchHtml(pinMode, openPinsForScreen.length)}
+          ${opts.listButtonHtml}
           ${
             !pinMode
               ? `<button type="button" class="gdt-btn xs ghost" data-remove-planned-screen="${escapeHtml(plan.id)}">
@@ -838,6 +907,7 @@ function renderPendingScreenView(opts: {
         >
           <div class="gdt-blank-guide">
             <h3>${escapeHtml(plan.name)}</h3>
+            ${failure?.status === 'failed' ? `<p class="gdt-blank-error">만들지 못했습니다: ${escapeHtml(failure.error)}</p>` : ''}
             <div class="gdt-blank-note-wrap">
               <label for="gdt-blank-screen-note">구성 메모 (선택)</label>
               <input
@@ -847,6 +917,7 @@ function renderPendingScreenView(opts: {
                 value="${escapeHtml(screenGenNote)}"
                 placeholder="포함할 기능이나 배치"
               />
+              ${renderSceneBackdropToggle(plan)}
             </div>
             <div class="gdt-blank-actions">
               ${
@@ -888,6 +959,7 @@ function renderSidebarInnerHtml(opts: {
   readyCount: number;
   pendingCount: number;
   showPicker: boolean;
+  isBusy: boolean;
   activePlanId: string | null;
   registry: GdtRegistry;
   feedback: FeedbackDocument;
@@ -917,6 +989,8 @@ function renderSidebarInnerHtml(opts: {
         ${icon('plus', 11)} ${showPicker ? '선택 중' : '화면 선택'}
       </button>
     </div>
+    ${renderMakeProgressHtml()}
+    ${showPicker || opts.isBusy ? '' : `<div class="gdt-sv-make-all">${renderMakeAllButton(pendingCount, false)}</div>`}
     <div class="gdt-sv-screen-list">
       ${
         plannedScreens.length === 0
@@ -927,7 +1001,7 @@ function renderSidebarInnerHtml(opts: {
                 const active = !showPicker && activePlanId === plan.id;
                 const catMeta = getScreenCategoryMeta(plan.category);
                 const pinCnt = feedback.items.filter(
-                  (f) => f.screenId === plan.id && f.status !== 'resolved'
+                  (f) => f.screenId === plan.id && f.status === 'open'
                 ).length;
                 return `
                   <div class="gdt-sv-screen-row ${active ? 'active' : ''}">
@@ -942,7 +1016,7 @@ function renderSidebarInnerHtml(opts: {
                       </div>
                       <span class="scr-right">
                         ${pinCnt > 0 ? `<span class="scr-pin-cnt">${pinCnt}</span>` : ''}
-                        <span class="scr-status ${isReady ? 'ready' : 'pending'}">${isReady ? '구성됨' : '대기'}</span>
+                        ${renderScreenStatusHtml(plan.id, isReady)}
                       </span>
                     </button>
                     <button
@@ -961,8 +1035,15 @@ function renderSidebarInnerHtml(opts: {
   `;
 }
 
+function getScreenFilePath(workspaceDir: string | undefined, screenId: string): string {
+  if (!workspaceDir) return `screens/${screenId}.html`;
+  const slash = workspaceDir.includes('\\') ? '\\' : '/';
+  return [workspaceDir, 'screens', `${screenId}.html`].join(slash);
+}
+
 function renderStageToolbarInnerHtml(opts: {
   activePlan: PlannedScreenSpec;
+  screenFilePath: string;
   authoredScreen: NonNullable<GdtRegistry['screens'][string]>;
   resolvedActiveActId: string;
   ds: ResolvedDesignSystem;
@@ -974,6 +1055,7 @@ function renderStageToolbarInnerHtml(opts: {
   feedbackPassthrough: boolean;
   feedbackTimelineOpen: boolean;
   openCount: number;
+  listButtonHtml: string;
   cliLabel: string | null;
   isBusy: boolean;
 }): string {
@@ -1035,6 +1117,12 @@ function renderStageToolbarInnerHtml(opts: {
           : ''
       }
       <strong class="cur-scr-name">${escapeHtml(activePlan.name)}</strong>
+      <button
+        type="button"
+        class="gdt-sv-file-path"
+        data-copy-text="${escapeHtml(opts.screenFilePath)}"
+        title="브라우저로 바로 열 수 있는 HTML 파일입니다. 누르면 경로를 복사합니다: ${escapeHtml(opts.screenFilePath)}"
+      >screens/${escapeHtml(activePlan.id)}.html</button>
       ${
         authoredScreen.acts.length > 1
           ? `<div class="act-pills">
@@ -1107,6 +1195,7 @@ function renderStageToolbarInnerHtml(opts: {
           `
       }
       ${renderModeSwitchHtml(pinMode, openCount)}
+      ${opts.listButtonHtml}
     </div>
   `;
 }
@@ -1118,6 +1207,7 @@ export interface ScreenViewerPatchParts {
   outerMotionTier: 'full' | 'reduced' | 'off';
   sidebarInnerHtml: string;
   toolbarInnerHtml: string;
+  rawValuesHtml: string;
   overlayInnerHtml: string;
   motionBarHtml: string;
   drawerHtml: string;
@@ -1176,7 +1266,7 @@ export function renderScreenViewerPatchParts(
   const readyCount = plannedScreens.filter((p) => Boolean(registry.screens[p.id])).length;
   const pendingCount = plannedScreens.length - readyCount;
   const openPinsForScreen = feedback.items.filter(
-    (f) => f.screenId === activePlan.id && f.status !== 'resolved'
+    (f) => f.screenId === activePlan.id && f.status === 'open'
   );
   const resolvedScreen = resolveScreenState(registry, authoredScreen.id, activeActId, 'standard');
   const isCustomHtml = Boolean(
@@ -1186,7 +1276,7 @@ export function renderScreenViewerPatchParts(
     registry.recipes[activeRecipeId] ??
     registry.recipes['flow.transition.shutter'] ??
     Object.values(registry.recipes)[0]!;
-  const totalDurMs = activeRecipe ? getRecipeTotalDurationMs(activeRecipe) : 800;
+  const totalDurMs = activeRecipe ? getRecipeTotalDurationMs(activeRecipe, ds) : 800;
 
   const showRightDrawer = pinMode;
   const collapseSidebar = pinMode && !feedbackSidebarOpen;
@@ -1201,12 +1291,14 @@ export function renderScreenViewerPatchParts(
       readyCount,
       pendingCount,
       showPicker: false,
+      isBusy,
       activePlanId: activePlan.id,
       registry,
       feedback,
     }),
     toolbarInnerHtml: renderStageToolbarInnerHtml({
       activePlan,
+      screenFilePath: getScreenFilePath(aiStatus?.mcp.workspaceDir, activePlan.id),
       authoredScreen,
       resolvedActiveActId: resolvedScreen.activeActId,
       ds,
@@ -1218,9 +1310,11 @@ export function renderScreenViewerPatchParts(
       feedbackPassthrough,
       feedbackTimelineOpen,
       openCount: openPinsForScreen.length,
+      listButtonHtml: renderListButtonHtml(feedback),
       cliLabel,
       isBusy,
     }),
+    rawValuesHtml: renderScreenRawValues(ds, authoredScreen, { canFix: activeCli !== null, isBusy }),
     overlayInnerHtml: renderFeedbackOverlayInnerHtml({
       openItems: openPinsForScreen,
       pinMode,
@@ -1250,7 +1344,7 @@ export function renderScreenViewerPatchParts(
     }),
     drawerHtml: showRightDrawer
       ? renderMinimalFeedbackDrawerHtml({
-          screenId: activePlan.id,
+          plan: activePlan,
           isPendingScreen: false,
           openItems: openPinsForScreen,
           resolvedRoot: resolvedScreen.root,
@@ -1311,7 +1405,7 @@ export function renderScreenViewerHtml(opts: ScreenViewerRenderOptions): string 
   const authoredScreen = activePlan ? registry.screens[activePlan.id] : undefined;
 
   const openPinsForScreen = activePlan
-    ? feedback.items.filter((f) => f.screenId === activePlan.id && f.status !== 'resolved')
+    ? feedback.items.filter((f) => f.screenId === activePlan.id && f.status === 'open')
     : [];
 
   const showRightDrawer = !showPicker && Boolean(activePlan) && pinMode;
@@ -1324,6 +1418,7 @@ export function renderScreenViewerHtml(opts: ScreenViewerRenderOptions): string 
         readyCount,
         pendingCount,
         showPicker,
+        isBusy,
         activePlanId: activePlan?.id ?? null,
         registry,
         feedback,
@@ -1337,6 +1432,9 @@ export function renderScreenViewerHtml(opts: ScreenViewerRenderOptions): string 
         <div class="gdt-sv-body" id="gdt-sv-body">
           ${sidebarHtml}
           ${renderScreenPickerHtml({
+            hasParts: Boolean(project.authoredDesign),
+            pendingCount,
+            isBusy,
             plannedScreens,
             registry,
             category: screenPickerCategory,
@@ -1364,6 +1462,7 @@ export function renderScreenViewerHtml(opts: ScreenViewerRenderOptions): string 
                   pinMode,
                   feedbackSidebarOpen,
                   openPinsForScreen,
+                  listButtonHtml: renderListButtonHtml(feedback),
                   screenGenNote,
                   cliLabel,
                   isBusy,
@@ -1374,7 +1473,7 @@ export function renderScreenViewerHtml(opts: ScreenViewerRenderOptions): string 
             ${
               showRightDrawer && activePlan
                 ? renderMinimalFeedbackDrawerHtml({
-                    screenId: activePlan.id,
+                    plan: activePlan,
                     isPendingScreen: true,
                     openItems: openPinsForScreen,
                     resolvedRoot: null,
@@ -1408,6 +1507,7 @@ export function renderScreenViewerHtml(opts: ScreenViewerRenderOptions): string 
     highlightedFeedbackNodeIds: highlightedIds,
     interactiveState,
     pinMode,
+    assetIds: getKnownAssetIds(),
   });
 
   const parts = renderScreenViewerPatchParts(opts)!;
@@ -1421,6 +1521,7 @@ export function renderScreenViewerHtml(opts: ScreenViewerRenderOptions): string 
           <div class="gdt-sv-stage-toolbar" id="gdt-sv-stage-toolbar">
             ${parts.toolbarInnerHtml}
           </div>
+          <div id="gdt-sv-raw-values">${parts.rawValuesHtml}</div>
 
           <div class="gdt-sv-viewport-wrap" id="gdt-sv-viewport-wrap">
             <div

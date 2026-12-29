@@ -14,6 +14,8 @@ export interface AiModalRenderOptions {
   workspaceDir?: string;
 }
 
+const IS_WINDOWS = /windows/i.test(globalThis.navigator?.userAgent ?? '');
+
 const CLI_INSTALL_GUIDES: ReadonlyArray<{
   id: LocalCliId;
   name: string;
@@ -37,10 +39,12 @@ const CLI_INSTALL_GUIDES: ReadonlyArray<{
   },
   {
     id: 'gemini',
-    name: 'Gemini CLI',
+    name: 'Gemini (Antigravity CLI)',
     desc: 'Google 계정 로그인',
-    installCmd: 'npm install -g @google/gemini-cli',
-    loginCmd: 'gemini',
+    installCmd: IS_WINDOWS
+      ? 'irm https://antigravity.google/cli/install.ps1 | iex'
+      : 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    loginCmd: 'agy',
   },
 ];
 
@@ -49,9 +53,11 @@ export function renderAiConnectionModalHtml(opts: AiModalRenderOptions): string 
   const clis = aiStatus?.clis ?? [
     { id: 'claude' as const, label: 'Claude Code CLI', available: false },
     { id: 'codex' as const, label: 'OpenAI Codex CLI', available: false },
-    { id: 'gemini' as const, label: 'Gemini CLI', available: false },
+    { id: 'gemini' as const, label: 'Gemini (Antigravity CLI)', available: false },
   ];
   const availableCount = clis.filter((c) => c.available).length;
+  const conversationAi = clis.find((c) => c.id === 'chat');
+  const isHere = conversationAi?.available === true;
   const mcp = aiStatus?.mcp;
   const wsPath = mcp?.workspaceDir ?? workspaceDir ?? '(경로 확인 중)';
 
@@ -93,8 +99,8 @@ export function renderAiConnectionModalHtml(opts: AiModalRenderOptions): string 
                 <span class="mode-badge">추천</span>
                 <span class="mode-dot ${availableCount > 0 ? 'is-live' : ''}"></span>
               </div>
-              <strong>로컬 AI CLI</strong>
-              <p>Claude · Codex · Gemini 직접 호출</p>
+              <strong>${conversationAi ? 'AI 도우미' : '로컬 AI CLI'}</strong>
+              <p>${conversationAi ? '대화 중인 AI · ' : ''}Claude · Codex · Gemini 직접 호출</p>
             </button>
 
             <button
@@ -127,7 +133,7 @@ export function renderAiConnectionModalHtml(opts: AiModalRenderOptions): string 
           <!-- Path A: Local AI CLI Cards -->
           <section class="gdt-ai-section ${aiMode === 'cli' ? 'is-focused' : ''}">
             <div class="gdt-ai-sec-head">
-              <h3>${icon('bolt', 14)} 로컬 AI CLI (${availableCount})</h3>
+              <h3>${icon('bolt', 14)} ${conversationAi ? 'AI 도우미' : '로컬 AI CLI'} (${availableCount})</h3>
             </div>
             <div class="gdt-cli-list">
               ${clis
@@ -144,13 +150,14 @@ export function renderAiConnectionModalHtml(opts: AiModalRenderOptions): string 
                         <span class="cli-status-dot ${cli.available ? 'is-live' : ''}"></span>
                         <div>
                           <strong>${escapeHtml(cli.label)}</strong>
-                          ${cli.available && cli.commandPath ? `<small>${escapeHtml(cli.commandPath)}</small>` : ''}
+                          ${cli.id === 'chat' ? `<small>${isHere ? '이 페이지를 연 대화창의 AI가 작업합니다' : '대화창의 AI가 연결되면 사용할 수 있습니다'}</small>` : ''}
+                          ${cli.id !== 'chat' && cli.available && cli.commandPath ? `<small>${escapeHtml(cli.commandPath)}</small>` : ''}
                         </div>
                       </div>
                       <span class="cli-pill ${isSelected ? 'selected' : ''}">
                         ${
                           !cli.available
-                            ? '미설치'
+                            ? cli.id === 'chat' ? '연결 대기' : '미설치'
                             : isSelected
                               ? `${icon('check', 11)} 사용 중`
                               : '선택'

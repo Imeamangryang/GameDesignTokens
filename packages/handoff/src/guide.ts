@@ -26,6 +26,7 @@ import {
   type ResolvedDesignSystem,
 } from '@gdt/core';
 import type {
+  AssetManifest,
   BehaviorControlKind,
   BehaviorControlSpec,
   GdtRegistry,
@@ -35,8 +36,17 @@ import type {
   ScreenNode,
   ScreenSpec,
 } from '@gdt/schema';
+import { generateAssetGuide, type AssetGuideOptions } from './guide-assets.js';
+import { renderComponentStateGuide } from './guide-components.js';
+import { renderChoreographySection } from './guide-motion.js';
+import { escapeCell } from './guide-text.js';
 
 const GUIDE_DIR = 'guide';
+
+/** The project's `gdt-workspace/assets.json`, read by the caller */
+export interface GuideAssets extends AssetGuideOptions {
+  manifest: AssetManifest;
+}
 
 function screenGuidePath(screenId: string): string {
   return `${GUIDE_DIR}/screens/${screenId}.md`;
@@ -44,10 +54,6 @@ function screenGuidePath(screenId: string): string {
 
 function truncate(text: string, max = 90): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-function escapeCell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 }
 
 /** One-line human-readable value of a resolved token */
@@ -223,7 +229,7 @@ function renderScreenGuide(
   // 1. Overview
   const incoming = flow.edges.filter((e) => e.toScreenId === screen.id);
   const outgoing = flow.edges.filter((e) => e.fromScreenId === screen.id);
-  const modeLabel = { nodes: '노드 트리', customHtml: '자유 목업(customHtml)', mixed: '노드 트리 + 자유 목업' }[usage.mode];
+  const modeLabel = { nodes: '노드 트리', customHtml: '자유 목업(HTML)', mixed: '노드 트리 + 자유 목업' }[usage.mode];
   lines.push(
     '## 1. 개요',
     '',
@@ -238,7 +244,9 @@ function renderScreenGuide(
   // 2. Structure
   lines.push('## 2. 구조', '', '좌표가 아니라 크기 분배 규칙을 옮깁니다. 엔진의 기본 레이아웃(자동·채우기·고정, 최소·최대)으로 표현하세요.', '');
   if (usage.mode === 'customHtml') {
-    lines.push('자유 목업이라 노드 트리가 없습니다. 구조는 목업 원문(`customHtml`)을 읽되, 반복 행은 한 번만 정리하고 계산된 좌표는 옮기지 마세요.', '');
+    lines.push(`**원본은 프로젝트의 \`screens/${screen.id}.html\`입니다.** 모양·구조·동작은 이 파일을 직접 읽고 열어 확인하세요. 이 가이드와 다르면 원본을 따릅니다.`,
+      '',
+      '노드 트리가 없는 자유 목업입니다. 반복 행은 한 번만 정리하고 계산된 좌표는 옮기지 마세요.', '');
   } else {
     lines.push(...renderNodeTree(nodes[0]), '');
   }
@@ -279,6 +287,8 @@ function renderScreenGuide(
     lines.push('');
   }
 
+  lines.push(...renderComponentStateGuide(registry, ds, screen.id));
+
   // 5. Behavior
   renderBehaviorSection(screen, nodes, lines);
 
@@ -308,21 +318,7 @@ function renderScreenGuide(
   lines.push('');
 
   // 7. Choreography
-  lines.push('## 7. 연출', '');
-  const recipeIds = collectScreenRecipeIds(registry, screen, flow);
-  if (recipeIds.length === 0) {
-    lines.push('이 화면이 직접 부르는 연출 레시피가 없습니다.', '');
-  } else {
-    for (const id of recipeIds) {
-      const r = registry.recipes[id]!;
-      const total = r.tracks.reduce((m, t) => Math.max(m, t.startMs + t.durationMs), 0);
-      lines.push(`- **\`${id}\`** ${r.name} — 강도 ${r.intensity}, 시계 \`${r.clockDomain}\`, 총 ${total}ms`);
-      for (const t of r.tracks) {
-        lines.push(`  - ${t.startMs}~${t.startMs + t.durationMs}ms · \`${t.kind}\` · ${t.phase} · ${t.label}`);
-      }
-    }
-    lines.push('', '전체 트랙 값은 `recipes.bundle.json`에 있습니다.', '');
-  }
+  lines.push(...renderChoreographySection(registry, ds, collectScreenRecipeIds(registry, screen, flow)));
 
   // 8 & 9. Engine notes and acceptance
   lines.push(
@@ -349,7 +345,8 @@ function renderGuideReadme(
   spec: ProjectCompositionSpec,
   ds: ResolvedDesignSystem,
   flow: ScreenFlowGraph,
-  maturityMarkdown: string
+  maturityMarkdown: string,
+  hasAssetGuide: boolean
 ): string {
   const lines: string[] = [
     `# ${spec.projectName} — 구현 가이드`,
@@ -390,7 +387,7 @@ function renderGuideReadme(
   for (const c of ACCEPTANCE_CRITERIA) {
     lines.push(`- **${c.label}** (${c.verdict === 'allowed' ? '허용' : '불합격'}, \`${c.defectClass}\`): ${c.examples.join(' · ')}`);
   }
-  lines.push('', '피드백을 남길 때 `defectClass`로 위 분류를 고르면 허용 차이에 수정 시간을 쓰지 않게 됩니다.', '');
+  lines.push('');
 
   lines.push('## 구현 진행 방식 권장', '');
   lines.push(...IMPLEMENTATION_PROCESS.map((p, i) => `${i + 1}. ${p}`), '');
@@ -398,19 +395,21 @@ function renderGuideReadme(
   lines.push('## 함께 쓰는 파일', '');
   lines.push(
     '- `behavior.json`: 화면별 행동 계약과 컨트롤 기본 동작(기계가 읽는 형태)',
+    ...(hasAssetGuide ? ['- `assets.md`: 화면별로 쓰는 이미지·영상·소리·폰트와 라이선스'] : []),
     '- `../tokens.resolved.json`: 모든 토큰의 최종 값',
     '- `../flow-graph.json`: 화면 흐름과 펼친 노드 트리',
-    '- `../recipes.bundle.json`: 연출 레시피와 사운드 이벤트',
+    '- `../recipes.bundle.json`: 연출 레시피, 이 테마로 계산한 시간(`resolvedTiming`), 사운드 이벤트',
     '- `../exports/`: 토큰 값 참고 파일(CSS·C++·GDScript·USS)',
     ''
   );
   return lines.join('\n');
 }
 
-/** Builds the guide files (`guide/README.md`, `guide/screens/<id>.md`, `guide/behavior.json`). */
+/** Builds the guide files (`guide/README.md`, `guide/screens/<id>.md`, `guide/behavior.json`, and `guide/assets.md` when screens use assets). */
 export function generateImplementationGuide(
   registry: GdtRegistry,
-  spec: ProjectCompositionSpec
+  spec: ProjectCompositionSpec,
+  assets?: GuideAssets
 ): Record<string, string> {
   const ds = composeDesignSystem(registry, spec);
   const flow = buildScreenFlowGraph(registry, spec.selectedScreens);
@@ -438,7 +437,13 @@ export function generateImplementationGuide(
     };
   }
 
-  files[`${GUIDE_DIR}/README.md`] = renderGuideReadme(registry, spec, ds, flow, formatMaturityReport(maturity)) + '\n';
+  const assetGuide = assets
+    ? generateAssetGuide(flow.screens.map((id) => registry.screens[id]!), assets.manifest, assets)
+    : null;
+  if (assetGuide) files[`${GUIDE_DIR}/assets.md`] = assetGuide + '\n';
+
+  files[`${GUIDE_DIR}/README.md`] =
+    renderGuideReadme(registry, spec, ds, flow, formatMaturityReport(maturity), assetGuide !== null) + '\n';
   files[`${GUIDE_DIR}/behavior.json`] =
     JSON.stringify({ projectName: spec.projectName, maturityGrade: maturity.grade, screens: behaviorJson }, null, 2) + '\n';
   return files;

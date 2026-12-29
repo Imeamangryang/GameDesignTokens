@@ -36,6 +36,33 @@ declare global {
   }
 }
 
+const savesOnTheWay = new Set<Promise<unknown>>();
+
+function trackSave<T>(save: Promise<T>): Promise<T> {
+  savesOnTheWay.add(save);
+  void save.catch(() => {}).finally(() => savesOnTheWay.delete(save));
+  return save;
+}
+
+/** Resolves when everything the current step set out to save has reached the workspace */
+export async function whenSavesSettle(): Promise<void> {
+  do {
+    // A step may start its next save only after the previous one returned
+    await new Promise((next) => setTimeout(next, 0));
+    await Promise.allSettled([...savesOnTheWay]);
+  } while (savesOnTheWay.size > 0);
+}
+
+function postWorkspace(body: Record<string, unknown>): Promise<Response> {
+  return trackSave(
+    fetch('/api/workspace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  );
+}
+
 const LS_PROJECT_KEY = 'gdt_studio_project_v2';
 const LS_FEEDBACK_KEY = 'gdt_studio_feedback_v2';
 const LS_OVERLAY_KEY = 'gdt_studio_overlay_v2';
@@ -52,6 +79,24 @@ export interface WorkspaceLoadResult {
   feedback: FeedbackDocument;
   draftSession: ConceptDraftSession;
   overlay: RegistryOverlay;
+  /** Version of each screen file as loaded; a save names the one it started from */
+  screenVersions: Record<string, string>;
+  screenProblems: ScreenProblem[];
+}
+
+export interface ScreenProblem {
+  file: string;
+  message: string;
+  severity?: 'error' | 'warning';
+}
+
+export interface ScreenSaveResult {
+  ok: boolean;
+  version?: string;
+  /** The file was changed elsewhere; the studio's version is kept in `savedTo` instead */
+  conflict?: boolean;
+  savedTo?: string;
+  error?: string;
 }
 
 export function markOnboardingCompleted(): void {
@@ -95,6 +140,8 @@ export async function loadWorkspaceState(): Promise<WorkspaceLoadResult> {
         feedback?: FeedbackDocument | null;
         draftSession?: ConceptDraftSession | null;
         overlay?: RegistryOverlay | null;
+        screenVersions?: Record<string, string>;
+        screenProblems?: ScreenProblem[];
       };
       if (json.localMode) {
         const hasExistingProject = Boolean(json.hasExistingProject ?? json.project);
@@ -105,11 +152,14 @@ export async function loadWorkspaceState(): Promise<WorkspaceLoadResult> {
           isDesktopApp,
           workspaceDir: json.workspaceDir,
           hasExistingProject,
-          shouldShowOnboarding: !onboardedFlag,
+          // Pages of different folders can share one browser storage, so the folder itself decides
+          shouldShowOnboarding: !hasExistingProject,
           project: proj,
           feedback: json.feedback ?? fallbackFeedback,
           draftSession: json.draftSession ?? fallbackDrafts,
           overlay: json.overlay ?? fallbackOverlay,
+          screenVersions: json.screenVersions ?? {},
+          screenProblems: json.screenProblems ?? [],
         };
       }
     }
@@ -148,6 +198,8 @@ export async function loadWorkspaceState(): Promise<WorkspaceLoadResult> {
     feedback: lsFb,
     draftSession: lsDrafts,
     overlay: lsOv,
+    screenVersions: {},
+    screenProblems: [],
   };
 }
 
@@ -168,11 +220,7 @@ export async function saveWorkspaceState(
 
   if (!localMode) return false;
   try {
-    const res = await fetch('/api/workspace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project, feedback, handoffFiles }),
-    });
+    const res = await postWorkspace({ project, feedback, handoffFiles });
     return res.ok;
   } catch {
     return false;
@@ -202,11 +250,7 @@ export async function saveDraftSession(
 
   if (!localMode) return false;
   try {
-    const res = await fetch('/api/workspace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ draftSession: compact }),
-    });
+    const res = await postWorkspace({ draftSession: compact });
     return res.ok;
   } catch {
     return false;
@@ -222,11 +266,7 @@ export async function uploadReferenceImage(
   const commaIdx = dataUrl.indexOf(',');
   const dataBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
   try {
-    const res = await fetch('/api/workspace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ referenceUpload: { fileName, dataBase64 } }),
-    });
+    const res = await postWorkspace({ referenceUpload: { fileName, dataBase64 } });
     if (res.ok) {
       const json = (await res.json()) as { referencePath?: string; previewUrl?: string };
       if (json.referencePath && json.previewUrl) {
@@ -239,33 +279,76 @@ export async function uploadReferenceImage(
   return { previewUrl: dataUrl };
 }
 
-export async function saveCustomScreenArtifact(
-  localMode: boolean,
-  screen: { id: string; [key: string]: unknown }
-): Promise<boolean> {
-  if (!localMode) return false;
+let shownProblems = new Set<string>();
+
+/** Message about screen files that have a problem not reported yet, or null. A problem that returns is reported again. */
+export function describeNewScreenProblems(problems: readonly ScreenProblem[]): string | null {
+  const keyOf = (p: ScreenProblem) => `${p.file}\n${p.message}`;
+  const fresh = problems
+    .filter((p) => !shownProblems.has(keyOf(p)))
+    .sort((a, b) => Number(a.severity === 'warning') - Number(b.severity === 'warning'));
+  shownProblems = new Set(problems.map(keyOf));
+  if (!fresh[0]) return null;
+  const more = fresh.length > 1 ? ` (외 ${fresh.length - 1}건)` : '';
+  return `화면 파일을 확인해 주세요. ${fresh[0].file}: ${fresh[0].message}${more}`;
+}
+
+type ScreenVersionHolder = Pick<WorkspaceLoadResult, 'localMode' | 'screenVersions'>;
+
+/** Versions that saves still on their way will leave behind */
+const pendingVersions = new Map<string, Promise<string | null>>();
+
+/**
+ * Version of the screen the studio holds right now; null when it has no file.
+ * Take it together with the screen that an edit starts from, not when the edit is saved.
+ */
+export function getScreenBaseVersion(holder: ScreenVersionHolder, id: string): Promise<string | null> {
+  return pendingVersions.get(id) ?? Promise.resolve(holder.screenVersions[id] ?? null);
+}
+
+async function postScreen(
+  screen: { id: string; [key: string]: unknown },
+  baseVersion: string | null,
+  project?: ProjectCompositionSpec
+): Promise<ScreenSaveResult> {
   try {
-    const res = await fetch('/api/workspace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        customArtifact: {
-          kind: 'screens',
-          id: screen.id,
-          spec: screen,
-        },
-      }),
-    });
-    return res.ok;
-  } catch {
-    return false;
+    const res = await postWorkspace({ project, customArtifact: { kind: 'screens', id: screen.id, spec: screen, baseVersion } });
+    const json = (await res.json()) as { version?: string; code?: string; savedTo?: string; error?: string };
+    if (res.ok) return { ok: true, version: json.version };
+    return { ok: false, conflict: json.code === 'screen-conflict', savedTo: json.savedTo, error: json.error };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/**
+ * @param base what getScreenBaseVersion returned when the edit started
+ * @param project saved just before the screen, for tokens the screen needs; it is kept even if the screen is refused
+ */
+export async function saveCustomScreenArtifact(
+  holder: ScreenVersionHolder,
+  screen: { id: string; [key: string]: unknown },
+  base: Promise<string | null>,
+  project?: ProjectCompositionSpec
+): Promise<ScreenSaveResult> {
+  if (!holder.localMode) return { ok: false };
+  const saving = base.then(async (baseVersion) => {
+    const result = await postScreen(screen, baseVersion, project);
+    if (result.ok && result.version) holder.screenVersions[screen.id] = result.version;
+    return { result, version: (result.ok && result.version) || baseVersion };
+  });
+  const pending = saving.then(({ version }) => version);
+  pendingVersions.set(screen.id, pending);
+  const { result } = await saving;
+  if (pendingVersions.get(screen.id) === pending) pendingVersions.delete(screen.id);
+  return result;
 }
 
 export function subscribeWorkspaceHotReload(
   onExternalChange: () => void,
   onAiProgress?: (info: { jobId?: string; label?: string; phase?: number; totalPhases?: number }) => void,
-  onAiJobDone?: (done: { jobId?: string; status?: string; result?: unknown }) => void
+  onAiJobDone?: (done: { jobId?: string; status?: string; result?: unknown }) => void,
+  agent?: { onAttached: () => void; onCommand: (command: { id: string; action: string }) => void }
 ): () => void {
   if (typeof EventSource === 'undefined') return () => {};
   try {
@@ -299,6 +382,16 @@ export function subscribeWorkspaceHotReload(
           onAiJobDone(parsed);
         } catch {
           // Ignore malformed completion event
+        }
+      });
+    }
+    if (agent) {
+      es.addEventListener('agent-attached', () => agent.onAttached());
+      es.addEventListener('agent-command', (ev) => {
+        try {
+          agent.onCommand(JSON.parse((ev as MessageEvent<string>).data) as { id: string; action: string });
+        } catch {
+          // Ignore malformed command event
         }
       });
     }

@@ -220,6 +220,11 @@
   gap: 6px;
 }
 
+.gdt-sv-pin-foot-actions .gdt-btn {
+  width: auto;
+  white-space: nowrap;
+}
+
 .gdt-fb-apply-btn {
   flex: 1;
   justify-content: center;

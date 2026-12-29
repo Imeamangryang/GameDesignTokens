@@ -1,3 +1,4 @@
+import { setTokenOverride } from '@gdt/core';
 import { bounceToDampingRatio, dampingRatioToBounce } from '@gdt/director';
 import type {
   CubicBezierValue,
@@ -33,19 +34,10 @@ import type {
   StaggerCurveKind,
   SteppedMotionValue,
   SurfacePatternKind,
-  TokenNode,
   TraumaBudgetValue,
 } from '@gdt/schema';
 import { hexToOklch, parseFontFamilies } from '../../shared/token-style.js';
 import type { StudioContext } from '../../app/context.js';
-
-function setTokenOverride(
-  overrides: Record<string, unknown>,
-  dotPath: string,
-  node: TokenNode
-): void {
-  overrides[dotPath] = node.$value;
-}
 
 export function handleTokenDrawerInput(
   context: StudioContext,
@@ -66,15 +58,9 @@ export function handleTokenDrawerInput(
     if (entry.type === 'semantic.dual') {
       const curDual = structuredClone(entry.resolvedValue as DualEncodedSemanticValue);
       curDual.color = nextOklch;
-      setTokenOverride(state.project.tokenOverrides, path, {
-        $type: 'semantic.dual',
-        $value: curDual,
-      });
+      setTokenOverride(state.project, path, curDual);
     } else {
-      setTokenOverride(state.project.tokenOverrides, path, {
-        $type: 'color',
-        $value: nextOklch,
-      });
+      setTokenOverride(state.project, path, nextOklch);
     }
     recomputeAndPersist();
     if (!isLiveInput) render();
@@ -96,15 +82,9 @@ export function handleTokenDrawerInput(
     if (entry.type === 'semantic.dual') {
       const curDual = structuredClone(entry.resolvedValue as DualEncodedSemanticValue);
       curDual.color = baseOklch;
-      setTokenOverride(state.project.tokenOverrides, path, {
-        $type: 'semantic.dual',
-        $value: curDual,
-      });
+      setTokenOverride(state.project, path, curDual);
     } else {
-      setTokenOverride(state.project.tokenOverrides, path, {
-        $type: 'color',
-        $value: baseOklch,
-      });
+      setTokenOverride(state.project, path, baseOklch);
     }
     recomputeAndPersist();
     if (!isLiveInput) render();
@@ -122,10 +102,7 @@ export function handleTokenDrawerInput(
     } else {
       curDual.pattern = el.value as DualEncodedSemanticValue['pattern'];
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'semantic.dual',
-      $value: curDual,
-    });
+    setTokenOverride(state.project, path, curDual);
     recomputeAndPersist();
     render();
     return;
@@ -148,10 +125,7 @@ export function handleTokenDrawerInput(
     else if (sfprop === 'glassBlurPx') cur.glassBlurPx = Number(el.value);
     else if (sfprop === 'sheenIntensity') cur.sheenIntensity = Number(el.value);
 
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.surface',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -163,10 +137,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as GameHudContrastValue);
     if (!cur) return;
     cur[hprop] = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.hudContrast',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -177,10 +148,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as GameShapeValue);
     if (!cur) return;
     cur.silhouette = el.value as ShapeSilhouette;
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.shape',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     render();
     return;
@@ -192,10 +160,7 @@ export function handleTokenDrawerInput(
     if (!cur) return;
     const r = Number(el.value);
     cur.corners = [r, r, r, r];
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.shape',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -206,10 +171,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as GameShapeValue);
     if (!cur) return;
     cur.skewDeg = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.shape',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -229,10 +191,7 @@ export function handleTokenDrawerInput(
     } else if (fprop === 'dividerStyle') {
       cur.dividerStyle = el.value as GameFrameValue['dividerStyle'];
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.frame',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -265,10 +224,7 @@ export function handleTokenDrawerInput(
       cur.dampingRatio = z;
       cur.bounce = cur.domain === 'effects' ? 0 : Number(dampingRatioToBounce(z).toFixed(2));
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.spring',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput || sprop === 'domain' || sprop === 'scheme') render();
     return;
@@ -280,10 +236,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as CubicBezierValue);
     if (!cur) return;
     cur[bidx] = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'cubicBezier',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -295,10 +248,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as SteppedMotionValue);
     if (!cur) return;
     cur[stprop] = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.stepped',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -314,10 +264,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as TraumaBudgetValue);
     if (!cur) return;
     cur[trprop] = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'juice.trauma',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -333,10 +280,7 @@ export function handleTokenDrawerInput(
     } else if (eprop === 'offsetY' || eprop === 'blurPx' || eprop === 'spreadPx' || eprop === 'opacity') {
       cur[eprop] = Number(el.value);
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.elevation',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput || eprop === 'hardEdge') render();
     return;
@@ -348,10 +292,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as GameScrimValue);
     if (!cur) return;
     cur[scprop] = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.scrim',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -363,10 +304,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as GameInteractionStateValue);
     if (!cur) return;
     cur[iprop] = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'game.interactionState',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -388,10 +326,7 @@ export function handleTokenDrawerInput(
     ) {
       cur[pprop] = Number(el.value);
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.phase',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput || pprop === 'staggerCurve') render();
     return;
@@ -409,10 +344,7 @@ export function handleTokenDrawerInput(
     } else if (lprop === 'periodMs' || lprop === 'restIntervalMs' || lprop === 'amplitude' || lprop === 'phaseOffsetMs') {
       cur[lprop] = Number(el.value);
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.loop',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput || lprop === 'waveform' || lprop === 'reducedMotionFallback') render();
     return;
@@ -443,10 +375,7 @@ export function handleTokenDrawerInput(
     ) {
       cur[trprop] = Number(el.value);
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.transition',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (
       !isLiveInput ||
@@ -470,10 +399,7 @@ export function handleTokenDrawerInput(
     const cur = structuredClone(state.ds.tokens[path]?.resolvedValue as MotionFeedbackValue);
     if (!cur) return;
     cur[fbprop] = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.feedback',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -494,10 +420,7 @@ export function handleTokenDrawerInput(
       cur.focusTravelSpring = rawIp.focusTravelSpring;
     }
     cur[ipprop] = Number(el.value);
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.inputProfile',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -521,10 +444,7 @@ export function handleTokenDrawerInput(
     ) {
       cur[aprop] = Number(el.value);
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.accessibility',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput || aprop === 'defaultTier' || aprop === 'pauseAutonomousLoops') render();
     return;
@@ -559,10 +479,7 @@ export function handleTokenDrawerInput(
         return;
       }
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'motion.clip',
-      $value: cur,
-    });
+    setTokenOverride(state.project, path, cur);
     recomputeAndPersist();
     if (!isLiveInput || clprop === 'trigger' || clprop === 'domain' || clprop === 'reducedFallback') render();
     return;
@@ -571,10 +488,7 @@ export function handleTokenDrawerInput(
   if (el.dataset.tokDim) {
     const path = el.dataset.tokDim;
     const unit = (el.dataset.unit ?? 'px') as DimensionValue['unit'];
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'dimension',
-      $value: { value: Number(el.value), unit },
-    });
+    setTokenOverride(state.project, path, { value: Number(el.value), unit });
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -582,10 +496,7 @@ export function handleTokenDrawerInput(
 
   if (el.dataset.tokDur) {
     const path = el.dataset.tokDur;
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'duration',
-      $value: { value: Number(el.value), unit: 'ms' },
-    });
+    setTokenOverride(state.project, path, { value: Number(el.value), unit: 'ms' });
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -593,10 +504,7 @@ export function handleTokenDrawerInput(
 
   if (el.dataset.tokNum) {
     const path = el.dataset.tokNum;
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'number',
-      $value: Number(el.value),
-    });
+    setTokenOverride(state.project, path, Number(el.value));
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -604,10 +512,7 @@ export function handleTokenDrawerInput(
 
   if (el.dataset.tokFw) {
     const path = el.dataset.tokFw;
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'fontWeight',
-      $value: Number(el.value),
-    });
+    setTokenOverride(state.project, path, Number(el.value));
     recomputeAndPersist();
     if (!isLiveInput) render();
     return;
@@ -620,10 +525,7 @@ export function handleTokenDrawerInput(
       render();
       return;
     }
-    setTokenOverride(state.project.tokenOverrides, path, {
-      $type: 'fontFamily',
-      $value: stack,
-    });
+    setTokenOverride(state.project, path, stack);
     recomputeAndPersist();
     render();
   }

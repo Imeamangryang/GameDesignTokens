@@ -4,7 +4,7 @@
  * at any arbitrary `timeMs` with zero timers and zero side effects.
  */
 
-import type { ResolvedDesignSystem } from '@gdt/core';
+import { resolveRecipeTiming, type ResolvedDesignSystem } from '@gdt/core';
 import type {
   ChoreographyPhase,
   CubicBezierValue,
@@ -118,9 +118,10 @@ export interface EvaluatedRecipeFrame {
   activeTracks: ActiveTrackSummary[];
 }
 
-export function getRecipeTotalDurationMs(recipe: SituationRecipe): number {
+/** Pass `ds` so token-bound timing counts; without it only the authored ms values are used. */
+export function getRecipeTotalDurationMs(recipe: SituationRecipe, ds?: ResolvedDesignSystem): number {
   let maxEnd = 200;
-  for (const trk of recipe.tracks) {
+  for (const trk of (ds ? resolveRecipeTiming(recipe, ds) : recipe).tracks) {
     maxEnd = Math.max(maxEnd, trk.startMs + trk.durationMs);
   }
   return maxEnd;
@@ -206,6 +207,16 @@ function evaluatePoseTrack(
     rotateDeg: lerp(a.rotateDeg, b.rotateDeg, easedT),
     opacity: Math.max(0, Math.min(1, lerp(a.opacity, b.opacity, segRawT))),
   };
+}
+
+/** Layers one track's pose onto the accumulated pose. */
+function applyPose(target: EvaluatedPose, added: EvaluatedPose): void {
+  target.x += added.x;
+  target.y += added.y;
+  target.scaleX *= added.scaleX;
+  target.scaleY *= added.scaleY;
+  target.rotateDeg += added.rotateDeg;
+  target.opacity *= added.opacity;
 }
 
 function evaluateSurfaceFxTrack(
@@ -454,11 +465,12 @@ function evaluateTraumaTracks(
 
 /** Pure, side-effect-free evaluation of an entire SituationRecipe at `timeMs` */
 export function evaluateRecipeAtTime(
-  recipe: SituationRecipe,
+  sourceRecipe: SituationRecipe,
   ds: ResolvedDesignSystem,
   timeMs: number,
-  seed = recipe.defaultSeed
+  seed = sourceRecipe.defaultSeed
 ): EvaluatedRecipeFrame {
+  const recipe = resolveRecipeTiming(sourceRecipe, ds);
   const totalDurationMs = getRecipeTotalDurationMs(recipe);
   const clampedMs = Math.max(0, Math.min(totalDurationMs, timeMs));
 
@@ -492,13 +504,7 @@ export function evaluateRecipeAtTime(
       activePhase = trk.phase;
 
       if (trk.kind === 'pose') {
-        const p = evaluatePoseTrack(trk, localMs, ds);
-        pose.x += p.x;
-        pose.y += p.y;
-        pose.scaleX *= p.scaleX;
-        pose.scaleY *= p.scaleY;
-        pose.rotateDeg += p.rotateDeg;
-        pose.opacity *= p.opacity;
+        applyPose(pose, evaluatePoseTrack(trk, localMs, ds));
       } else if (trk.kind === 'surfaceFx') {
         surfaceFx.push(evaluateSurfaceFxTrack(trk, localMs, ds));
       } else if (trk.kind === 'particle') {
@@ -510,6 +516,9 @@ export function evaluateRecipeAtTime(
       } else if (trk.kind === 'value') {
         values.push(evaluateValueTrack(trk, localMs, ds));
       }
+    } else if (trk.kind === 'pose' && trk.holdEnd && clampedMs > endMs) {
+      // Holding is a state, not playback, so the track is left out of activeTracks
+      applyPose(pose, evaluatePoseTrack(trk, trk.durationMs, ds));
     }
   }
 

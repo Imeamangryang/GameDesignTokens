@@ -5,7 +5,13 @@
  * Emits `data-node-id` and `data-node-kind` on every widget for pixel-exact Spatiotemporal Feedback hit-testing.
  */
 
-import { lookupBoundData, type ResolvedDesignSystem, type ResolvedScreenInstance } from '@gdt/core';
+import {
+  fontStackCss,
+  lookupBoundData,
+  withoutMalformedTokens,
+  type ResolvedDesignSystem,
+  type ResolvedScreenInstance,
+} from '@gdt/core';
 import {
   compileMotionClipToCss,
   resolveClipCycleMs,
@@ -33,8 +39,15 @@ import type {
   SpringPhysicsValue,
 } from '@gdt/schema';
 import {
+  bindNodeStyle,
+  buildCompiledComponentsCss,
+  buildNodeStateCss,
+  nodeRingColorRef,
+  surfaceBackgroundCss,
+} from './component-css.js';
+import { resolveCustomSourceAssets } from './custom-source-assets.js';
+import {
   compileShapeCss,
-  compileSurfacePatternCss,
   renderDividerSvg,
   renderDualBadgeMarkerSvg,
   renderFrameOrnamentsSvg,
@@ -51,6 +64,10 @@ export interface StageRenderContext {
   highlightedFeedbackNodeIds?: Set<string>;
   interactiveState?: Record<string, number | boolean | string>;
   pinMode?: boolean;
+  /** Ids `asset://<id>` may refer to. Leave out to keep references as written. */
+  assetIds?: ReadonlySet<string>;
+  /** Origin of the asset files when the document is not shown inside the studio page */
+  assetBaseUrl?: string;
 }
 
 function esc(val: unknown): string {
@@ -86,7 +103,7 @@ function getFontFamilyCss(ds: ResolvedDesignSystem, ref?: string): string {
   const p = tokPath(ref) || 'typography.family.ui';
   const entry = ds.tokens[p];
   if (entry?.type === 'fontFamily' && Array.isArray(entry.resolvedValue)) {
-    return entry.resolvedValue.map((f) => (f.includes(' ') ? `'${f}'` : f)).join(', ');
+    return fontStackCss(entry.resolvedValue);
   }
   return 'Pretendard, Inter, sans-serif';
 }
@@ -221,20 +238,12 @@ function buildSurfacePanelCss(
   const borderCss = getColorCss(ds, borderColorRef ?? '{color.border.default}');
   const accentCss = getColorCss(ds, '{color.accent.primary}');
   const shapeCss = compileShapeCss(shape);
-  const patternCss = compileSurfacePatternCss(surf);
   const strokeW = frame?.strokeWidth ?? 1.5;
   const lip = frame?.bottomLipDepth ?? 2;
   const blur = surf?.glassBlurPx ?? 0;
-  const sheen = surf?.sheenIntensity ?? 0.15;
 
   const rules: string[] = [
-    `background-color:${bgCss}`,
-    patternCss !== 'none'
-      ? `background-image:linear-gradient(180deg, rgba(255,255,255,${(sheen * 0.35).toFixed(3)}) 0%, rgba(255,255,255,0) 42%), ${patternCss}`
-      : `background-image:linear-gradient(180deg, rgba(255,255,255,${(sheen * 0.35).toFixed(3)}) 0%, rgba(255,255,255,0) 42%)`,
-    ...(surf?.pattern.kind === 'halftone'
-      ? [`background-size:auto, ${Math.max(4, surf.pattern.spacingPx)}px ${Math.max(4, surf.pattern.spacingPx)}px`]
-      : []),
+    ...surfaceBackgroundCss(surf, bgCss).map(([k, v]) => `${k}:${v}`),
     `border:${strokeW}px solid ${borderCss}`,
     `box-shadow:0 ${lip}px 0 rgba(0,0,0,0.52), 0 ${lip + 10}px 26px rgba(0,0,0,0.38)`,
   ];
@@ -297,7 +306,7 @@ function renderNode(
 
   const isFocused = ctx.focusedNodeId === node.id;
   const isFeedbackHit = ctx.highlightedFeedbackNodeIds?.has(node.id) ?? false;
-  const focusCol = getColorCss(ds, '{color.border.focus}');
+  const focusCol = getColorCss(ds, isFocused ? nodeRingColorRef(ds, node) : undefined);
   const focusRingCss = isFocused
     ? `outline:2.5px solid ${focusCol};outline-offset:4px;box-shadow:0 0 0 1px rgba(255,255,255,0.4), 0 0 20px ${focusCol};`
     : isFeedbackHit
@@ -414,21 +423,22 @@ function renderNode(
     const dir = isRow ? 'row' : 'column';
     const gap = getDimPx(ds, node.layout?.gapToken, 10);
     const pad = getDimPx(ds, node.layout?.paddingToken, 16);
+    const cs = bindNodeStyle(ds, node, { focused: isFocused });
     const panel = buildSurfacePanelCss(
       ds,
-      node.styleTokens?.surface ?? '{surface.card}',
-      node.styleTokens?.shape ?? '{shape.card}',
-      node.styleTokens?.frame ?? '{frame.card}',
-      node.styleTokens?.borderColor ?? node.styleTokens?.border ?? '{color.border.subtle}',
-      node.styleTokens?.background
+      cs.ref('surface', node.styleTokens?.surface),
+      cs.ref('shape', node.styleTokens?.shape),
+      cs.ref('frame', node.styleTokens?.frame),
+      cs.ref('borderColor', node.styleTokens?.borderColor ?? node.styleTokens?.border),
+      cs.ref('background', node.styleTokens?.background)
     );
     const relPos = posStyle.includes('position:absolute') ? '' : 'position:relative;';
     const childMode: ParentLayoutMode = isRow ? 'flex-row' : 'flex-col';
     const hasChildren = Array.isArray(node.children) && node.children.length > 0;
     const bodyHtml = hasChildren
       ? node.children!.map((c) => renderNode(c, ctx, childMode)).join('')
-      : `<div style="color:${getColorCss(ds, '{color.text.primary}')};font-weight:700;font-size:15px;">${esc(node.props?.label ?? node.label ?? '')}</div>`;
-    return `<div ${commonAttrs} style="${relPos}${posStyle}${poseStyle}${panel.css};${focusRingCss}padding:${pad}px;display:flex;flex-direction:${dir};gap:${gap}px;box-sizing:border-box;z-index:3;">
+      : `<div${cs.innerAttrs('textColor', 'fontSize', 'fontWeight')} style="color:${getColorCss(ds, cs.ref('textColor'))};font-weight:${getFontWeight(ds, cs.ref('fontWeight'), 700)};font-size:${getDimPx(ds, cs.ref('fontSize'), 15)}px;">${esc(node.props?.label ?? node.label ?? '')}</div>`;
+    return `<div ${commonAttrs}${cs.rootAttrs('surface', 'background', 'shape', 'frame', 'borderColor')} style="${relPos}${posStyle}${poseStyle}${panel.css};${focusRingCss}padding:${pad}px;display:flex;flex-direction:${dir};gap:${gap}px;box-sizing:border-box;z-index:3;">
       ${panel.ornamentsHtml}
       ${bodyHtml}
     </div>`;
@@ -729,37 +739,29 @@ function renderNode(
       node.label ??
       node.id;
     const bgTokenRef = node.styleTokens?.background;
-    const isPrimary =
-      node.props?.variant === 'primary' ||
-      Boolean(bgTokenRef && bgTokenRef.includes('accent'));
-    const shape = getShape(ds, node.styleTokens?.shape ?? '{shape.button}');
-    const frameDef = getFrame(ds, node.styleTokens?.frame ?? '{frame.button}');
+    const cs = bindNodeStyle(ds, node, { focused: isFocused });
+    const isPrimary = cs.chain.includes('component.buttonPrimary');
+    const shape = getShape(ds, cs.ref('shape', node.styleTokens?.shape));
+    const frameDef = getFrame(ds, cs.ref('frame', node.styleTokens?.frame));
     const shapeCss = compileShapeCss(shape);
-    const minH = getDimPx(ds, '{sizing.control.md}', ds.ergonomics.minHitTargetPx);
-    const fSize = getDimPx(ds, node.styleTokens?.fontSize ?? '{typography.size.md}', 15);
-    const fontBtn = getFontFamilyCss(
-      ds,
-      node.styleTokens?.fontFamily ?? (isPrimary ? '{typography.family.display}' : '{typography.family.ui}')
-    );
+    const minH = getDimPx(ds, cs.ref('minHeight'), ds.ergonomics.minHitTargetPx);
+    const fSize = getDimPx(ds, cs.ref('fontSize', node.styleTokens?.fontSize), 15);
+    const fontBtn = getFontFamilyCss(ds, cs.ref('fontFamily', node.styleTokens?.fontFamily));
+    const fontWeight = getFontWeight(ds, cs.ref('fontWeight'), isPrimary ? 800 : 700);
 
-    const accentCss = getColorCss(ds, node.styleTokens?.accentColor ?? '{color.accent.primary}');
-    const bgCss = bgTokenRef
-      ? getColorCss(ds, bgTokenRef, isPrimary ? accentCss : getColorCss(ds, '{color.surface.card}'))
-      : isPrimary
-        ? accentCss
-        : getColorCss(ds, '{color.surface.card}');
-    const fgRef = node.styleTokens?.textColor ?? node.styleTokens?.color;
-    const fgCss = fgRef
-      ? getColorCss(ds, fgRef)
-      : isPrimary
-        ? getColorCss(ds, '{color.text.onAccent}')
-        : getColorCss(ds, '{color.text.primary}');
-    const borderRef = node.styleTokens?.borderColor ?? node.styleTokens?.border;
-    const borderCss = borderRef
-      ? getColorCss(ds, borderRef)
-      : isPrimary
-        ? accentCss
-        : getColorCss(ds, '{color.border.default}');
+    const accentCss = getColorCss(ds, cs.ref('accentColor', node.styleTokens?.accentColor));
+    // On a primary button the accent override also recolors the fill and outline
+    const primaryAccent = isPrimary ? node.styleTokens?.accentColor : undefined;
+    const bgCss = getColorCss(
+      ds,
+      cs.ref('background', bgTokenRef ?? primaryAccent),
+      getColorCss(ds, primaryAccent ?? cs.base('background'))
+    );
+    const fgCss = getColorCss(ds, cs.ref('textColor', node.styleTokens?.textColor ?? node.styleTokens?.color));
+    const borderCss = getColorCss(
+      ds,
+      cs.ref('borderColor', node.styleTokens?.borderColor ?? node.styleTokens?.border ?? primaryAccent)
+    );
     const lip = frameDef?.bottomLipDepth ?? 2;
 
     const paddingY = ds.spec.taste ? getDimPx(ds, '{spacing.xs}', 9) : 9;
@@ -772,8 +774,8 @@ function renderNode(
       : '';
     const isAbsPos = posStyle.includes('position:absolute');
 
-    return `<button type="button" ${commonAttrs} style="${posStyle}${poseStyle}${focusRingCss}position:${isAbsPos ? 'absolute' : 'relative'};flex-shrink:0;min-height:${minH}px;padding:${paddingY}px ${paddingX}px;background:${bgCss};color:${fgCss};border:${frameDef?.strokeWidth ?? 1.5}px solid ${borderCss};${shapeCss.borderRadius ? `border-radius:${shapeCss.borderRadius};` : ''}${shapeCss.clipPath ? `clip-path:${shapeCss.clipPath};` : ''}${shapeCss.transformSkew && !poseStyle ? `transform:${shapeCss.transformSkew};` : ''}box-shadow:0 ${lip}px 0 rgba(0,0,0,0.45);font-family:${fontBtn};font-size:${fSize}px;font-weight:${isPrimary ? 800 : 700};letter-spacing:0.02em;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;cursor:pointer;box-sizing:border-box;overflow:hidden;">
-      ${node.kind === 'HoldButton' ? `<span style="position:absolute;inset:0;width:${holdPct}%;background:${accentCss};opacity:0.32;pointer-events:none;"></span>` : ''}
+    return `<button type="button" ${commonAttrs}${cs.rootAttrs('background', 'shape', 'frame', 'borderColor', 'textColor', 'fontFamily', 'fontSize', 'fontWeight', 'minHeight')} style="${posStyle}${poseStyle}${focusRingCss}position:${isAbsPos ? 'absolute' : 'relative'};flex-shrink:0;min-height:${minH}px;padding:${paddingY}px ${paddingX}px;background:${bgCss};color:${fgCss};border:${frameDef?.strokeWidth ?? 1.5}px solid ${borderCss};${shapeCss.borderRadius ? `border-radius:${shapeCss.borderRadius};` : ''}${shapeCss.clipPath ? `clip-path:${shapeCss.clipPath};` : ''}${shapeCss.transformSkew && !poseStyle ? `transform:${shapeCss.transformSkew};` : ''}box-shadow:0 ${lip}px 0 rgba(0,0,0,0.45);font-family:${fontBtn};font-size:${fSize}px;font-weight:${fontWeight};letter-spacing:0.02em;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;cursor:pointer;box-sizing:border-box;overflow:hidden;">
+      ${node.kind === 'HoldButton' ? `<span${cs.innerAttrs('accentColor')} style="position:absolute;inset:0;width:${holdPct}%;background:${accentCss};opacity:0.32;pointer-events:none;"></span>` : ''}
       ${iconHtml}
       <span style="${overflowCss(node.overflowPolicy ?? 'ellipsis')}">${esc(label)}</span>
     </button>`;
@@ -833,21 +835,23 @@ function renderNode(
   }
 
   if (node.kind === 'Slot') {
-    const slotPx = getDimPx(ds, node.styleTokens?.slotSize ?? '{sizing.slot.md}', 68);
-    const insetFill = getColorCss(ds, node.styleTokens?.background ?? '{color.surface.inset}');
-    const borderCss = getColorCss(ds, node.styleTokens?.borderColor ?? node.styleTokens?.border ?? '{color.border.default}');
-    const textPrim = getColorCss(ds, node.styleTokens?.color ?? '{color.text.primary}');
-    const shape = getShape(ds, node.styleTokens?.shape ?? '{shape.card}');
+    const cs = bindNodeStyle(ds, node, { focused: isFocused });
+    const slotPx = getDimPx(ds, cs.ref('size', node.styleTokens?.slotSize), 68);
+    const insetFill = getColorCss(ds, cs.ref('background', node.styleTokens?.background));
+    const borderCss = getColorCss(ds, cs.ref('borderColor', node.styleTokens?.borderColor ?? node.styleTokens?.border));
+    const borderPx = getDimPx(ds, cs.ref('borderWidth'), 1.5);
+    const textPrim = getColorCss(ds, cs.ref('textColor', node.styleTokens?.color));
+    const shape = getShape(ds, cs.ref('shape', node.styleTokens?.shape));
     const shapeCss = compileShapeCss(shape);
     const innerHtml =
       Array.isArray(node.children) && node.children.length > 0
         ? node.children.map((c) => renderNode(c, ctx, 'flex-col')).join('')
         : `${node.props?.iconId ? renderGameIconSvg(String(node.props.iconId), 22, textPrim) : ''}${
             node.props?.label || node.label
-              ? `<span style="font-size:11px;font-weight:700;color:${textPrim};">${esc(node.props?.label ?? node.label)}</span>`
+              ? `<span${cs.innerAttrs('textColor', 'fontSize', 'fontWeight')} style="font-size:${getDimPx(ds, cs.ref('fontSize'), 11)}px;font-weight:${getFontWeight(ds, cs.ref('fontWeight'), 700)};color:${textPrim};">${esc(node.props?.label ?? node.label)}</span>`
               : ''
           }`;
-    return `<div ${commonAttrs} style="${posStyle}${poseStyle}${focusRingCss}width:${slotPx}px;height:${slotPx}px;background:${insetFill};border:1.5px solid ${borderCss};${shapeCss.borderRadius ? `border-radius:${shapeCss.borderRadius};` : 'border-radius:8px;'}display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px;box-sizing:border-box;">${innerHtml}</div>`;
+    return `<div ${commonAttrs}${cs.rootAttrs('background', 'shape', 'borderColor', 'borderWidth', 'size')} style="${posStyle}${poseStyle}${focusRingCss}width:${slotPx}px;height:${slotPx}px;background:${insetFill};border:${borderPx}px solid ${borderCss};${shapeCss.borderRadius ? `border-radius:${shapeCss.borderRadius};` : 'border-radius:8px;'}display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px;box-sizing:border-box;">${innerHtml}</div>`;
   }
 
   if (node.kind === 'Icon') {
@@ -917,20 +921,33 @@ function renderNode(
 
     const isVertical = node.layout?.direction === 'vertical';
     const gap = getDimPx(ds, node.layout?.gapToken, 8);
-    const accentCss = getColorCss(ds, node.styleTokens?.accentColor ?? '{color.accent.primary}');
-    const onAccentCss = getColorCss(ds, '{color.text.onAccent}', '#111318');
-    const textCss = getColorCss(ds, node.styleTokens?.textColor ?? '{color.text.primary}');
-    const secTextCss = getColorCss(ds, '{color.text.secondary}');
-    const cardBg = getColorCss(ds, '{color.surface.card}');
-    const borderSubtle = getColorCss(ds, '{color.border.subtle}');
-    const shape = getShape(ds, node.styleTokens?.shape ?? '{shape.button}');
-    const shapeCss = compileShapeCss(shape);
+    const itemCss = (selected: boolean) => {
+      const cs = bindNodeStyle(ds, node, { selected });
+      const accentRef = selected ? node.styleTokens?.accentColor : undefined;
+      const shapeCss = compileShapeCss(getShape(ds, cs.ref('shape', node.styleTokens?.shape)));
+      return {
+        radius: shapeCss.borderRadius ?? '6px',
+        background: getColorCss(ds, cs.ref('background', accentRef)),
+        color: getColorCss(ds, cs.ref('textColor'), '#111318'),
+        border: `${getDimPx(ds, cs.ref('borderWidth'), 1)}px solid ${getColorCss(ds, cs.ref('borderColor', accentRef))}`,
+        fontSize: getDimPx(ds, cs.ref('fontSize'), isVertical ? 14 : 13),
+        weight: getFontWeight(ds, cs.ref('fontWeight'), selected ? 800 : 600),
+        // Centering is only needed, and only written, once a part asks for a height
+        height: cs.ref('minHeight')
+          ? `min-height:${getDimPx(ds, cs.ref('minHeight'), 0)}px;display:inline-flex;align-items:center;justify-content:${isVertical ? 'flex-start' : 'center'};box-sizing:border-box;`
+          : '',
+        attrs: cs.rootAttrs('background', 'shape', 'borderColor', 'borderWidth', 'textColor', 'fontSize', 'fontWeight', 'minHeight'),
+      };
+    };
+    const restCss = itemCss(false);
+    const activeCss = itemCss(true);
+    const labelCss = getColorCss(ds, bindNodeStyle(ds, node).ref('labelColor'));
 
     const itemsHtml = tabs
       .slice(0, 8)
       .map((t, i) => {
-        const active = i === activeIdx;
-        return `<span data-tab-node="${esc(node.id)}" data-tab-index="${i}" style="padding:${isVertical ? '11px 16px' : '7px 14px'};${shapeCss.borderRadius ? `border-radius:${shapeCss.borderRadius};` : 'border-radius:6px;'}background:${active ? accentCss : cardBg};color:${active ? onAccentCss : secTextCss};border:1px solid ${active ? accentCss : borderSubtle};font-size:${isVertical ? 14 : 13}px;font-weight:${active ? 800 : 600};text-align:${isVertical ? 'left' : 'center'};cursor:pointer;white-space:nowrap;">${esc(t)}</span>`;
+        const css = i === activeIdx ? activeCss : restCss;
+        return `<span data-tab-node="${esc(node.id)}" data-tab-index="${i}"${css.attrs} style="padding:${isVertical ? '11px 16px' : '7px 14px'};border-radius:${css.radius};background:${css.background};color:${css.color};border:${css.border};font-size:${css.fontSize}px;font-weight:${css.weight};text-align:${isVertical ? 'left' : 'center'};cursor:pointer;white-space:nowrap;${css.height}">${esc(t)}</span>`;
       })
       .join('');
 
@@ -941,7 +958,7 @@ function renderNode(
     return `<div ${commonAttrs} style="${containerStyle}">
       ${
         node.props?.label || (isVertical && node.label)
-          ? `<span style="font-size:12px;font-weight:700;color:${secTextCss};margin-bottom:${isVertical ? '4px' : '0'};margin-inline-end:${isVertical ? '0' : '8px'};">${esc(node.props?.label ?? node.label)}</span>`
+          ? `<span style="font-size:12px;font-weight:700;color:${labelCss};margin-bottom:${isVertical ? '4px' : '0'};margin-inline-end:${isVertical ? '0' : '8px'};">${esc(node.props?.label ?? node.label)}</span>`
           : ''
       }
       ${itemsHtml}
@@ -957,18 +974,19 @@ function renderNode(
           : Number(node.props?.value ?? 75);
     const max = Number(node.props?.max ?? 100);
     const pct = Math.max(0, Math.min(100, (val / max) * 100));
-    const accentCss = getColorCss(ds, node.styleTokens?.accentColor ?? node.styleTokens?.color ?? '{color.accent.primary}');
-    const trackCss = getColorCss(ds, node.styleTokens?.trackColor ?? node.styleTokens?.background ?? '{color.surface.inset}');
-    const textCss = getColorCss(ds, node.styleTokens?.textColor ?? '{color.text.primary}');
-    const borderSubtle = getColorCss(ds, '{color.border.subtle}');
+    const cs = bindNodeStyle(ds, node, { focused: isFocused });
+    const accentCss = getColorCss(ds, cs.ref('accentColor', node.styleTokens?.accentColor ?? node.styleTokens?.color));
+    const trackCss = getColorCss(ds, cs.ref('background', node.styleTokens?.trackColor ?? node.styleTokens?.background));
+    const labelCss = getColorCss(ds, cs.ref('labelColor', node.styleTokens?.textColor));
+    const trackBorder = `${getDimPx(ds, cs.ref('borderWidth'), 1)}px solid ${getColorCss(ds, cs.ref('borderColor'))}`;
 
-    return `<div ${commonAttrs} data-slider-node="${esc(node.id)}" data-slider-max="${max}" style="${posStyle}${poseStyle}${focusRingCss}display:flex;flex-direction:column;gap:6px;width:100%;min-width:160px;cursor:pointer;box-sizing:border-box;">
-      <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:${textCss};">
+    return `<div ${commonAttrs}${cs.rootAttrs()} data-slider-node="${esc(node.id)}" data-slider-max="${max}" style="${posStyle}${poseStyle}${focusRingCss}display:flex;flex-direction:column;gap:6px;width:100%;min-width:160px;cursor:pointer;box-sizing:border-box;">
+      <div${cs.innerAttrs('labelColor')} style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:${labelCss};">
         <span>${esc(node.props?.label ?? node.label ?? node.id)}</span>
-        <span style="color:${accentCss};font-variant-numeric:tabular-nums;">${Math.round(val)}%</span>
+        <span${cs.innerAttrs('accentText')} style="color:${accentCss};font-variant-numeric:tabular-nums;">${Math.round(val)}%</span>
       </div>
-      <div style="height:10px;border-radius:99px;background:${trackCss};border:1px solid ${borderSubtle};overflow:hidden;">
-        <div style="width:${pct}%;height:100%;background:${accentCss};border-radius:99px;"></div>
+      <div${cs.innerAttrs('background', 'borderColor', 'borderWidth')} style="height:10px;border-radius:99px;background:${trackCss};border:${trackBorder};overflow:hidden;">
+        <div${cs.innerAttrs('accentColor')} style="width:${pct}%;height:100%;background:${accentCss};border-radius:99px;"></div>
       </div>
     </div>`;
   }
@@ -980,12 +998,15 @@ function renderNode(
         : boundVal !== undefined
           ? Boolean(boundVal)
           : Boolean(node.props?.checked ?? true);
-    const accentCss = getColorCss(ds, node.styleTokens?.accentColor ?? node.styleTokens?.color ?? '{color.accent.positive}');
-    const onAccentCss = getColorCss(ds, '{color.text.onAccent}', '#101318');
-    const textCss = getColorCss(ds, node.styleTokens?.textColor ?? '{color.text.primary}');
-    return `<div ${commonAttrs} data-toggle-node="${esc(node.id)}" style="${posStyle}${poseStyle}${focusRingCss}width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer;box-sizing:border-box;">
-      <span style="font-size:14px;font-weight:700;color:${textCss};">${esc(node.props?.label ?? node.label ?? node.id)}</span>
-      <span style="padding:5px 14px;border-radius:99px;background:${on ? accentCss : 'rgba(255,255,255,0.14)'};color:${on ? onAccentCss : textCss};font-size:11.5px;font-weight:900;flex-shrink:0;">${on ? 'ON' : 'OFF'}</span>
+    const cs = bindNodeStyle(ds, node, { selected: on, focused: isFocused });
+    const pillRef = cs.ref('background', on ? node.styleTokens?.accentColor ?? node.styleTokens?.color : undefined);
+    // No token matches the translucent white of the off pill, so it stays a literal until a style sets one
+    const pillBg = pillRef ? getColorCss(ds, pillRef) : 'rgba(255,255,255,0.14)';
+    const pillText = getColorCss(ds, cs.ref('textColor', on ? undefined : node.styleTokens?.textColor), '#101318');
+    const labelCss = getColorCss(ds, cs.ref('labelColor', node.styleTokens?.textColor));
+    return `<div ${commonAttrs}${cs.rootAttrs()} data-toggle-node="${esc(node.id)}" style="${posStyle}${poseStyle}${focusRingCss}width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer;box-sizing:border-box;">
+      <span${cs.innerAttrs('labelColor')} style="font-size:14px;font-weight:700;color:${labelCss};">${esc(node.props?.label ?? node.label ?? node.id)}</span>
+      <span${cs.innerAttrs('background', 'textColor')} style="padding:5px 14px;border-radius:99px;background:${pillBg};color:${pillText};font-size:11.5px;font-weight:900;flex-shrink:0;">${on ? 'ON' : 'OFF'}</span>
     </div>`;
   }
 
@@ -1049,7 +1070,8 @@ function tokenPathToCssVarName(path: string): string {
 }
 
 /** Compiles live Design System tokens into a CSS custom property map for both inline styles and iframe postMessage updates */
-export function buildDesignSystemCssVarsMap(ds: ResolvedDesignSystem): Record<string, string> {
+export function buildDesignSystemCssVarsMap(source: ResolvedDesignSystem): Record<string, string> {
+  const ds = withoutMalformedTokens(source);
   const map: Record<string, string> = {};
   const push = (name: string, value: string) => {
     if (!value || name in map) return;
@@ -1280,11 +1302,37 @@ export function buildDesignSystemCssVarsMap(ds: ResolvedDesignSystem): Record<st
     }
   }
 
+  // 12. Every single-value token under its own path, so a token added by a project is usable in CSS too
+  for (const [path, entry] of Object.entries(ds.tokens)) {
+    const css = singleValueCss(entry.type, entry.resolvedValue);
+    if (css) push(tokenPathToCssVarName(path), css);
+  }
+
   return map;
 }
 
+function singleValueCss(type: string, value: unknown): string | undefined {
+  if (type === 'dimension' || type === 'duration') {
+    const { value: amount, unit } = value as { value: number; unit: string };
+    return `${amount}${unit}`;
+  }
+  if (type === 'number' || type === 'fontWeight') return String(value);
+  if (type === 'cubicBezier') return `cubic-bezier(${(value as number[]).join(',')})`;
+  if (type === 'fontFamily') return fontStackCss(value as string[]);
+  return undefined;
+}
+
+/**
+ * The CSS of the parts made from the draft, for every screen document. It goes before the base and screen CSS,
+ * so what those say about the page wins over the parts and a screen can adjust a part.
+ */
+export function buildSharedPartsCss(ds: ResolvedDesignSystem): string {
+  return sanitizeCustomScreenCss(ds.spec.authoredDesign?.parts.css ?? '');
+}
+
 /** Compiles all `motion.clip.*` tokens into Web CSS @keyframes + `.gdt-clip-*` classes + accessibility fallbacks */
-export function buildCompiledMotionClipsCss(ds: ResolvedDesignSystem): string {
+export function buildCompiledMotionClipsCss(source: ResolvedDesignSystem): string {
+  const ds = withoutMalformedTokens(source);
   const blocks: string[] = [];
   const loopClasses: string[] = [];
   const spatialClasses: string[] = [];
@@ -1331,30 +1379,36 @@ export function sanitizeCustomScreenHtml(html: string): string {
     .trim();
 }
 
-function sanitizeCustomScreenCss(css: string): string {
+export function sanitizeCustomScreenCss(css: string): string {
   return String(css || '')
     .replace(/<\/style/gi, '')
-    .replace(/@import\b[^;]+;?/gi, '')
+    // Font URLs hold semicolons of their own
+    .replace(/@import\b(?:url\([^)]*\)|"[^"]*"|'[^']*'|[^;"'])+;?/gi, '')
     .replace(/expression\s*\(/gi, 'blocked(')
     .replace(/javascript\s*:/gi, '')
     .replace(/url\s*\(\s*(['"]?)\s*https?:\/\/[^)]+\)/gi, 'none')
     .trim();
 }
 
-function sanitizeCustomScreenJs(js: string): string {
+export function sanitizeCustomScreenJs(js: string): string {
   return String(js || '')
     .replace(/<\/script/gi, '<\\/script')
     .trim();
 }
 
 function collectSafeFontLinks(ctx: StageRenderContext): string {
+  return safeFontLinks([
+    ...(ctx.screen.spec.fontImports ?? []),
+    ...(ctx.ds.spec.authoredDesign?.parts.fontImports ?? []),
+    ...(ctx.ds.spec.conceptStyleReference?.fontImports ?? []),
+  ]);
+}
+
+/** Stylesheet links for the given webfont URLs, limited to the font hosts a sandboxed page may use */
+export function safeFontLinks(sources: readonly unknown[]): string {
   const urls = new Set<string>([
     'https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap',
   ]);
-  const sources = [
-    ...(ctx.screen.spec.fontImports ?? []),
-    ...(ctx.ds.spec.conceptStyleReference?.fontImports ?? []),
-  ];
   for (const u of sources) {
     if (
       typeof u === 'string' &&
@@ -1897,8 +1951,28 @@ const IFRAME_STUDIO_BRIDGE_JS = `(function(){
     post('gdt:hover', { nodeId: null });
   });
 
+  // Alt+click outside inspect mode: quick memo, without also pressing the control under the pointer.
+  // In inspect mode Alt+wheel picks the depth and the click below selects it.
+  function isQuickMemo(ev) {
+    return ev.altKey && ev.button === 0 && !isInspectActive();
+  }
+  ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function(type) {
+    document.addEventListener(type, function(ev) {
+      if (!isQuickMemo(ev)) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }, true);
+  });
+
   document.addEventListener('click', function(ev) {
     var target = ev.target;
+    if (isQuickMemo(ev)) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      var memoHit = findInspectable(target);
+      post('gdt:quick-memo', memoHit ? Object.assign(describeEl(memoHit), collectChainPayload(memoHit)) : { nodeId: '' });
+      return;
+    }
     if (isInspectActive()) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -2295,7 +2369,8 @@ const IFRAME_STUDIO_BRIDGE_JS = `(function(){
   }
 })();`;
 
-const IFRAME_BASE_CSS = `
+/** Stage rules shared by the studio frame and the standalone screen files */
+export const IFRAME_BASE_CSS = `
 html, body {
   width: 1600px;
   height: 900px;
@@ -2390,13 +2465,11 @@ html.gdt-loops-paused .gdt-anim-loop-attention {
 }
 `;
 
-export function computeCustomScreenSourceSig(spec: {
-  id: string;
-  customHtml?: string;
-  customCss?: string;
-  customJs?: string;
-}): string {
-  const raw = `${spec.id}|${spec.customHtml ?? ''}|${spec.customCss ?? ''}|${spec.customJs ?? ''}`;
+export function computeCustomScreenSourceSig(
+  spec: { id: string; customHtml?: string; customCss?: string; customJs?: string },
+  sharedCss = ''
+): string {
+  const raw = `${spec.id}|${spec.customHtml ?? ''}|${spec.customCss ?? ''}|${spec.customJs ?? ''}|${sharedCss}`;
   let h = 2166136261;
   for (let i = 0; i < raw.length; i++) {
     h ^= raw.charCodeAt(i);
@@ -2410,9 +2483,16 @@ export function buildCustomScreenSrcdoc(ctx: StageRenderContext): string {
   const dir = ctx.ds.scriptProfile.direction;
   const cssVars = buildDesignSystemCssVars(ctx.ds);
   const compiledClipsCss = buildCompiledMotionClipsCss(ctx.ds);
-  const safeHtml = sanitizeCustomScreenHtml(ctx.screen.spec.customHtml || '');
-  const safeCss = sanitizeCustomScreenCss(ctx.screen.spec.customCss || '');
-  const safeJs = sanitizeCustomScreenJs(ctx.screen.spec.customJs || '');
+  const compiledComponentsCss = buildCompiledComponentsCss(ctx.ds, buildDesignSystemCssVarsMap(ctx.ds));
+  const { html: safeHtml, css: safeCss, js: safeJs, noticeHtml } = resolveCustomSourceAssets(
+    {
+      html: sanitizeCustomScreenHtml(ctx.screen.spec.customHtml || ''),
+      css: sanitizeCustomScreenCss(ctx.screen.spec.customCss || ''),
+      js: sanitizeCustomScreenJs(ctx.screen.spec.customJs || ''),
+    },
+    ctx.assetIds,
+    ctx.assetBaseUrl
+  );
   const fontLinks = collectSafeFontLinks(ctx);
   const hasCustomJs = safeJs.length > 0;
   const initPinMode = Boolean(ctx.pinMode);
@@ -2424,15 +2504,17 @@ export function buildCustomScreenSrcdoc(ctx: StageRenderContext): string {
 ${fontLinks}
 <style>
 :root { ${cssVars} }
+${buildSharedPartsCss(ctx.ds)}
 ${IFRAME_BASE_CSS}
 ${compiledClipsCss}
+${compiledComponentsCss}
 ${safeCss}
 </style>
 </head>
 <body>
 <div id="gdt-stage-root" class="gdt-custom-screen-root" data-screen-id="${esc(ctx.screen.spec.id)}" data-active-act="${esc(ctx.screen.activeActId)}">
 ${safeHtml}
-</div>
+</div>${noticeHtml}
 <script>window.__GDT_HAS_CUSTOM_JS__=${hasCustomJs ? 'true' : 'false'};window.__GDT_INIT_PIN_MODE__=${initPinMode ? 'true' : 'false'};</script>
 <script>
 ${IFRAME_STUDIO_BRIDGE_JS}
@@ -2455,7 +2537,8 @@ ${safeJs}
 }
 
 /** Renders the complete Game-Native Stage HTML string (sandboxed iframe for custom HTML/CSS/SVG/JS, or legacy node renderer) */
-export function renderScreenStageHtml(ctx: StageRenderContext): string {
+export function renderScreenStageHtml(source: StageRenderContext): string {
+  const ctx = { ...source, ds: withoutMalformedTokens(source.ds) };
   const dir = ctx.ds.scriptProfile.direction;
   const fontUi = getFontFamilyCss(ctx.ds, '{typography.family.ui}');
   const shake = ctx.frame?.shake;
@@ -2467,7 +2550,7 @@ export function renderScreenStageHtml(ctx: StageRenderContext): string {
   // Free-form token-driven 1600x900 HTML/CSS/SVG/JS screen mockup inside an isolated sandboxed iframe
   if (ctx.screen.spec.customHtml && ctx.screen.spec.customHtml.trim().length > 0) {
     const srcdoc = buildCustomScreenSrcdoc(ctx);
-    const sig = computeCustomScreenSourceSig(ctx.screen.spec);
+    const sig = computeCustomScreenSourceSig(ctx.screen.spec, buildSharedPartsCss(ctx.ds));
     return `<iframe
       id="gdt-screen-iframe"
       class="gdt-screen-iframe"
@@ -2482,7 +2565,8 @@ export function renderScreenStageHtml(ctx: StageRenderContext): string {
     ></iframe>`;
   }
 
+  const nodesHtml = renderNode(ctx.screen.root, ctx, 'root');
   return `<div class="gdt-stage-viewport" dir="${dir}" style="position:relative;width:100%;height:100%;font-family:${fontUi};user-select:none;${shakeTransform}">
-    ${renderNode(ctx.screen.root, ctx, 'root')}
+    ${nodesHtml}${buildNodeStateCss(ctx.ds, nodesHtml)}
   </div>`;
 }

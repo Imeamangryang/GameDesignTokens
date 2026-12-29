@@ -9,7 +9,7 @@
 import { isTokenRef, type TokenTier } from '@gdt/schema';
 
 /** First path segments whose tokens describe one component family (shape.button, frame.panel, ...) */
-export const COMPONENT_TIER_PREFIXES: readonly string[] = ['shape', 'frame', 'surface'];
+export const COMPONENT_TIER_PREFIXES: readonly string[] = ['shape', 'frame', 'surface', 'component'];
 
 /** Resolves a token's tier: explicit `$tier` wins, otherwise it is inferred from the path. */
 export function resolveTokenTier(path: string, explicit?: TokenTier): TokenTier {

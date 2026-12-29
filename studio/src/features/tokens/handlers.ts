@@ -1,12 +1,12 @@
-import { DEFAULT_DESIGN_TASTE, SOUND_MATERIAL_PRESETS } from '@gdt/core';
-import { evaluateMotionClip, sampleSpringCurve } from '@gdt/director';
+import { DEFAULT_DESIGN_TASTE, resetTokenOverrides, SOUND_MATERIAL_PRESETS } from '@gdt/core';
+import { sampleSpringCurve } from '@gdt/director';
 import {
   DEFAULT_VIBE_MACROS,
-  type MotionClipValue,
   type MotionTransitionValue,
   type SoundMaterialId,
   type SpringPhysicsValue,
 } from '@gdt/schema';
+import { handleMotionPreviewClick } from './motion-preview.js';
 import type { CoreTokenSectionId } from './sheet-view.js';
 import type { StudioContext } from '../../app/context.js';
 
@@ -207,39 +207,7 @@ export function handleTokenClick(
     return true;
   }
 
-  if (btn.dataset.replayClip) {
-    const path = btn.dataset.replayClip;
-    const box = document.querySelector<HTMLElement>(`[data-clip-box="${CSS.escape(path)}"]`);
-    const cl = state.ds.tokens[path]?.resolvedValue as MotionClipValue | undefined;
-    if (box && cl) {
-      const dur = Math.max(120, Math.min(2400, cl.durationMs));
-      const start = performance.now();
-      const step = (now: number) => {
-        const elapsed = now - start;
-        const pose = evaluateMotionClip(Math.min(elapsed, dur), cl, 1);
-        box.style.transform = `translate3d(${pose.translateX}px, ${pose.translateY}px, 0) scale(${pose.scaleX}, ${pose.scaleY}) rotate(${pose.rotateDeg}deg)`;
-        box.style.opacity = String(pose.opacity);
-        box.style.filter = `brightness(${pose.brightness})`;
-        box.style.boxShadow =
-          pose.glow > 0.02
-            ? `0 0 ${Math.round(6 + pose.glow * 18)}px rgba(96, 165, 250, ${(pose.glow * 0.72).toFixed(2)})`
-            : '';
-        if (elapsed < dur) {
-          requestAnimationFrame(step);
-        } else {
-          setTimeout(() => {
-            box.style.transform = '';
-            box.style.opacity = '';
-            box.style.filter = '';
-            box.style.boxShadow = '';
-          }, 260);
-        }
-      };
-      requestAnimationFrame(step);
-      playSfx(cl.trigger === 'event' ? 'ui.press' : 'ui.hover', false);
-    }
-    return true;
-  }
+  if (handleMotionPreviewClick(context, btn)) return true;
 
   if (btn.dataset.replayPhase) {
     const path = btn.dataset.replayPhase;
@@ -293,7 +261,7 @@ export function handleTokenClick(
   }
 
   if (btn.dataset.resetToken) {
-    delete state.project.tokenOverrides[btn.dataset.resetToken];
+    resetTokenOverrides(state.registry, state.project, btn.dataset.resetToken);
     recomputeAndPersist();
     playSfx('ui.press');
     render();
@@ -301,7 +269,7 @@ export function handleTokenClick(
   }
 
   if (btn.dataset.resetAllOverrides) {
-    state.project.tokenOverrides = {};
+    resetTokenOverrides(state.registry, state.project);
     recomputeAndPersist();
     playSfx('ui.press');
     render();

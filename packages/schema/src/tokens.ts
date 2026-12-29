@@ -3,6 +3,8 @@
  * Strictly zero raw CSS strings or engine-coupled asset paths.
  */
 
+import type { ComponentStyleValue } from './component-styles.js';
+
 export type TokenRef = `{${string}}`;
 
 export function isTokenRef(value: unknown): value is TokenRef {
@@ -383,6 +385,59 @@ export interface MotionClipValue {
   reducedFallback: ReducedMotionFallbackKind | 'none';
   /** Ordered normalized keyframes (at: 0..1) */
   keyframes: MotionClipKeyframe[];
+  /** When to use this clip, when not to, and what happens if it is interrupted */
+  usage?: MotionUsageNote;
+}
+
+/** Purpose note carried by reusable motion so people and agents pick clips by intent, not by look. */
+export interface MotionUsageNote {
+  when: string;
+  avoid: string;
+  interrupt: InterruptPolicyKind;
+}
+
+/** Property driven by one clip track. `scale` drives scaleX and scaleY together. */
+export type MotionTrackProp =
+  | 'opacity'
+  | 'translateX'
+  | 'translateY'
+  | 'scale'
+  | 'scaleX'
+  | 'scaleY'
+  | 'rotateDeg'
+  | 'brightness'
+  | 'glow'
+  | 'sheenProgress';
+
+/**
+ * One property moving from A to B with its own timing and easing.
+ * Before its first track a property holds `from`; after a track it holds that track's `to`.
+ */
+export interface MotionClipTrack {
+  prop: MotionTrackProp;
+  from: number;
+  to: number;
+  duration: DurationValue | TokenRef;
+  /** Wait before starting, measured from the clip start (or from the `after` anchor) */
+  delay?: DurationValue | TokenRef;
+  /**
+   * 'previous' = start when the closest earlier-listed track of the same property ends.
+   * Keeps consecutive tracks contiguous however theme and macro scaling change durations.
+   */
+  after?: 'previous';
+  /** Defaults to linear */
+  ease?: CubicBezierValue | TokenRef;
+}
+
+/**
+ * Authoring form of a clip: independent per-property tracks. @gdt/core bakes it into a plain
+ * `MotionClipValue` during composition, so consumers of resolved tokens only ever see keyframes.
+ */
+export interface MotionClipTracksValue
+  extends Pick<MotionClipValue, 'trigger' | 'domain' | 'iterations' | 'restIntervalMs' | 'reducedFallback' | 'usage'> {
+  tracks: MotionClipTrack[];
+  /** `tracks` and `keyframes` are mutually exclusive */
+  keyframes?: never;
 }
 
 export type TokenType =
@@ -410,7 +465,8 @@ export type TokenType =
   | 'motion.accessibility'
   | 'motion.clip'
   | 'juice.trauma'
-  | 'semantic.dual';
+  | 'semantic.dual'
+  | 'component.style';
 
 export interface TokenValueMap {
   color: OklchColorValue | TokenRef;
@@ -435,9 +491,10 @@ export interface TokenValueMap {
   'motion.feedback': MotionFeedbackValue | TokenRef;
   'motion.inputProfile': MotionInputProfileValue | TokenRef;
   'motion.accessibility': MotionAccessibilityValue | TokenRef;
-  'motion.clip': MotionClipValue | TokenRef;
+  'motion.clip': MotionClipValue | MotionClipTracksValue | TokenRef;
   'juice.trauma': TraumaBudgetValue | TokenRef;
   'semantic.dual': DualEncodedSemanticValue | TokenRef;
+  'component.style': ComponentStyleValue | TokenRef;
 }
 
 export type TokenValue = TokenValueMap[TokenType];

@@ -4,13 +4,14 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "gdt": "./dist/bin.js"
+    "gdt": "./dist/gdt.mjs"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "dependencies": {
     "@gdt/schema": "*",
     "@gdt/core": "*",
-    "@gdt/handoff": "*"
+    "@gdt/handoff": "*",
+    "@gdt/workspace": "*"
   }
 }

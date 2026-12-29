@@ -9,6 +9,7 @@
 
 import type { GdtRegistry, ProjectCompositionSpec, ScreenNode, ScreenSpec, TokenTier } from '@gdt/schema';
 import { composeDesignSystem, type ResolvedDesignSystem } from './composer.js';
+import { componentStylePathForNode, findComponentStylesInMarkup } from './component-styles.js';
 import { resolveScreenState } from './scaffolder.js';
 import { collectTokenRefs, findValueNamedSegment, isTierReferenceAllowed, tokenPathToCssVar } from './tiers.js';
 
@@ -115,6 +116,28 @@ export function collectScreenTokenUsage(
   return { bindings, textNodes, textNodesWithPolicy, colorLiteralCount, mode };
 }
 
+/** Component styles a screen draws: node kinds in every act, plus `gdt-c-*` classes in custom markup. */
+export function collectScreenComponentStyles(
+  registry: GdtRegistry,
+  ds: ResolvedDesignSystem,
+  screenId: string
+): string[] {
+  const screen = registry.screens[screenId];
+  if (!screen) return [];
+  const paths = new Set<string>();
+  const walk = (node: ScreenNode) => {
+    const path = componentStylePathForNode(ds.tokens, node);
+    if (path) paths.add(path);
+    node.children?.forEach(walk);
+  };
+  for (const actId of [undefined, ...screen.acts.map((a) => a.id)]) walk(resolveScreenState(registry, screenId, actId).root);
+
+  const stylePaths = Object.keys(ds.tokens).filter((p) => ds.tokens[p].type === 'component.style');
+  const markup = [screen.customHtml, screen.customCss, screen.customJs].filter(Boolean).join('\n');
+  for (const path of findComponentStylesInMarkup(stylePaths, markup)) paths.add(path);
+  return stylePaths.filter((p) => paths.has(p));
+}
+
 export type MaturityStatus = 'pass' | 'warn' | 'fail';
 
 export interface MaturityCriterion {
@@ -205,6 +228,7 @@ export function auditTokenMaturity(registry: GdtRegistry, spec: ProjectCompositi
         for (const where of whereSet) refTierBindings.push({ owner: `screens.${screenId}`, where, path });
       }
     }
+    for (const path of collectScreenComponentStyles(registry, ds, screenId)) addDirect(path, `screen:${screenId}`);
     screens.push({
       id: screenId,
       name: screen.name,

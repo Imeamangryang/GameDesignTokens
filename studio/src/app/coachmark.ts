@@ -54,8 +54,8 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
         {
           id: 's1-send',
           selector: '.gdt-codex-send-btn',
-          title: '4종 시안 생성',
-          body: '입력이 끝나면 4가지 방향의 UI 시안을 생성해 한눈에 비교할 수 있습니다.',
+          title: '시안 생성',
+          body: '입력이 끝나면 여러 방향의 UI 시안을 생성해 한눈에 비교할 수 있습니다.',
           padding: 6,
           preferPlacement: 'top',
         },
@@ -73,7 +73,7 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
       {
         id: 's1-grid',
         selector: '.gdt-draft-grid, .gdt-mixed-stage',
-        title: '4종 시안 비교 · 선택',
+        title: '시안 비교 · 선택',
         body: '생성된 시안을 클릭해 선택하거나, 마음에 드는 시안을 [기준 고정]해 다음 수정의 축으로 삼습니다.',
         padding: 8,
         preferPlacement: 'bottom',
@@ -88,9 +88,9 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
       },
       {
         id: 's1-next',
-        selector: '[data-materialize-target="2"]',
-        title: '디자인 토큰으로 확정',
-        body: '선택한 시안을 02 디자인 토큰 체계로 구체화해 본격적인 규칙 편집으로 넘어갑니다.',
+        selector: '[data-confirm-draft]',
+        title: '시안 확정',
+        body: '선택한 시안으로 토큰과 부품을 만들고, 이어서 만들 화면을 고릅니다.',
         padding: 6,
         preferPlacement: 'bottom',
       },
@@ -159,6 +159,14 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
   if (root.querySelector('.gdt-sp-main')) {
     return [
       {
+        id: 's4-card',
+        selector: '.gdt-sp-card',
+        title: '필요한 화면 체크',
+        body: '제작할 게임 화면을 체크하면 좌측 목록에 등록됩니다. 다 고른 뒤 [모두 만들기]를 누르면 AI가 하나씩 차례로 만듭니다.',
+        padding: 6,
+        preferPlacement: 'bottom',
+      },
+      {
         id: 's4-custom',
         selector: '.gdt-sp-custom-bar',
         title: '커스텀 화면 직접 추가',
@@ -171,14 +179,6 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
         selector: '.gdt-sp-filter-row',
         title: '검색 및 카테고리 필터',
         body: '화면 이름으로 검색하거나 7개 게임 UI 카테고리 탭으로 필요한 화면만 빠르게 찾습니다.',
-        padding: 6,
-        preferPlacement: 'bottom',
-      },
-      {
-        id: 's4-card',
-        selector: '.gdt-sp-card',
-        title: '필요한 화면 체크',
-        body: '제작할 게임 화면을 체크하면 좌측 목록에 등록되며, 현재 디자인 토큰 기준으로 AI가 목업을 작성합니다.',
         padding: 6,
         preferPlacement: 'bottom',
       },

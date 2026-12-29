@@ -76,8 +76,11 @@ export function traceBoundTokens(
   if (temporal?.recipeId) {
     const rec = registry.recipes[temporal.recipeId];
     if (rec) {
+      if (rec.staggerToken) tokenPaths.add(rec.staggerToken.slice(1, -1));
       for (const trk of rec.tracks) {
         if (temporal.selectedTrackId && trk.id !== temporal.selectedTrackId) continue;
+        if (trk.durationToken) tokenPaths.add(trk.durationToken.slice(1, -1));
+        if (trk.kind === 'pose' && trk.clipToken) tokenPaths.add(trk.clipToken.slice(1, -1));
         if (trk.kind === 'pose' && trk.easingToken) tokenPaths.add(trk.easingToken.slice(1, -1));
         if (trk.kind === 'surfaceFx') tokenPaths.add(trk.colorToken.slice(1, -1));
         if (trk.kind === 'particle') {
@@ -277,7 +280,7 @@ export function formatFeedbackForAgent(doc: FeedbackDocument, statusFilter: Feed
 
   const lines: string[] = [
     `# UI / 연출 피드백 작업 지시서 (${list.length}건)`,
-    `> 수정 시 원시 색상/픽셀/시간 하드코딩을 절대 사용하지 말고 연결된 토큰 또는 레시피를 수정한 뒤, 항목 상태를 \`needs_review\`로 전환하세요.`,
+    `> 수정 시 원시 색상/픽셀/시간 하드코딩을 절대 사용하지 말고 연결된 토큰 또는 레시피를 수정한 뒤, 항목 상태를 \`needs_review\`(확인 필요)로 전환하세요. 해결 처리는 사용자가 확인한 뒤 직접 합니다.`,
     '',
   ];
 
@@ -322,6 +325,9 @@ export function formatFeedbackForAgent(doc: FeedbackDocument, statusFilter: Feed
     }
     if (it.proposedDelta) {
       lines.push(`- **사용자 슬라이더 제안 델타**: \`${JSON.stringify(it.proposedDelta)}\``);
+    }
+    if (it.beforeSnapshot.picturePath) {
+      lines.push(`- **메모 당시 그림**: \`${it.beforeSnapshot.picturePath}\``);
     }
     lines.push(`- **요청 내용**: ${it.comment}`);
     lines.push('');

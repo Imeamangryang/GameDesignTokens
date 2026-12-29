@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -17,9 +18,10 @@ import { build } from 'electron-builder';
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptsDir, '..');
 const studioDir = resolve(repoRoot, 'studio');
-const outDir = resolve(repoRoot, 'release');
-
-const keepState = process.argv.includes('--keep-state');
+const isolated = process.argv.includes('--isolated');
+const outDir = resolve(repoRoot, isolated ? 'exports/Studio' : 'release');
+const keepState = isolated || process.argv.includes('--keep-state');
+if (isolated && existsSync(outDir)) throw new Error('exports/Studio already exists. Preserve the existing copy before building a new one.');
 
 function safeRemove(targetPath, label) {
   if (!existsSync(targetPath)) return false;
@@ -50,7 +52,7 @@ function getElectronUserDataDirs() {
   return [];
 }
 
-if (process.platform === 'win32') {
+if (!isolated && process.platform === 'win32') {
   for (const exeName of ['GameDesignTokensStudio.exe', 'GameDesignTokensStudio-Portable.exe']) {
     try {
       execSync(`taskkill /F /IM "${exeName}"`, { stdio: 'ignore' });
@@ -84,9 +86,9 @@ if (!existsSync(resolve(studioDir, 'dist/index.html'))) {
   throw new Error('studio/dist/index.html not found. Run npm run build:web first.');
 }
 
-const mcpEntry = resolve(repoRoot, 'packages/mcp/dist/server.js');
+const mcpEntry = resolve(repoRoot, 'packages/mcp/dist/portable.cjs');
 if (!existsSync(mcpEntry)) {
-  throw new Error('packages/mcp/dist/server.js not found. Run npm run build first.');
+  throw new Error('packages/mcp/dist/portable.cjs not found. Run npm run build first.');
 }
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'gdt-exe-stage-'));
@@ -99,20 +101,13 @@ mkdirSync(resolve(stageDir, 'mcp'), { recursive: true });
 mkdirSync(tempOutDir, { recursive: true });
 
 cpSync(resolve(studioDir, 'dist'), resolve(stageDir, 'dist'), { recursive: true });
-cpSync(resolve(studioDir, 'electron/main.cjs'), resolve(stageDir, 'electron/main.cjs'));
-cpSync(resolve(studioDir, 'electron/preload.cjs'), resolve(stageDir, 'electron/preload.cjs'));
-cpSync(resolve(studioDir, 'electron/ai-bridge.cjs'), resolve(stageDir, 'electron/ai-bridge.cjs'));
+// Every module, so a new one cannot be left out and keep the program from starting
+for (const file of readdirSync(resolve(studioDir, 'electron'))) {
+  if (file.endsWith('.cjs')) copyFileSync(resolve(studioDir, 'electron', file), resolve(stageDir, 'electron', file));
+}
+cpSync(resolve(repoRoot, 'packages/cli/dist/mockups.cjs'), resolve(stageDir, 'electron/mockups.cjs'));
 
-console.log('[gdt-exe] Bundling standalone MCP server (mcp/gdt-mcp.cjs)...');
-const esbuild = await import('esbuild');
-await esbuild.build({
-  entryPoints: [mcpEntry],
-  bundle: true,
-  platform: 'node',
-  format: 'cjs',
-  target: 'node18',
-  outfile: resolve(stageDir, 'mcp/gdt-mcp.cjs'),
-});
+copyFileSync(mcpEntry, resolve(stageDir, 'mcp/gdt-mcp.cjs'));
 
 writeFileSync(
   resolve(stageDir, 'package.json'),
@@ -162,13 +157,13 @@ mkdirSync(outDir, { recursive: true });
 // 1. Replace single-file Portable .exe cleanly
 const builtPortable = join(tempOutDir, 'GameDesignTokensStudio-Portable.exe');
 const destPortable = resolve(outDir, 'GameDesignTokensStudio-Portable.exe');
-safeRemove(destPortable, 'previous Portable EXE');
+if (!isolated) safeRemove(destPortable, 'previous Portable EXE');
 copyFileSync(builtPortable, destPortable);
 
 // 2. Replace unpacked app bundle cleanly (remove stale app/dist assets before syncing)
 const builtUnpacked = join(tempOutDir, 'win-unpacked');
 const destUnpacked = resolve(outDir, 'win-unpacked');
-safeRemove(resolve(destUnpacked, 'resources', 'app'), 'stale unpacked app bundle');
+if (!isolated) safeRemove(resolve(destUnpacked, 'resources', 'app'), 'stale unpacked app bundle');
 mkdirSync(destUnpacked, { recursive: true });
 
 cpSync(builtUnpacked, destUnpacked, {

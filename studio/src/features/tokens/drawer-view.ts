@@ -1,4 +1,4 @@
-import type { FlatTokenEntry, ResolvedDesignSystem } from '@gdt/core';
+import { hasClipTracks, type FlatTokenEntry, type ResolvedDesignSystem } from '@gdt/core';
 import { dampingRatioToBounce, sampleSpringCurve } from '@gdt/director';
 import {
   isTokenRef,
@@ -45,7 +45,7 @@ export function renderSlideOverTokenDrawer(ds: ResolvedDesignSystem, path: strin
   const entry: FlatTokenEntry | undefined = ds.tokens[path];
   if (!entry) return '';
 
-  const isOverridden = path in ds.spec.tokenOverrides;
+  const isOverridden = ds.tokenEdits.includes(path);
   const aliasTarget = isTokenRef(entry.rawValue) ? entry.rawValue.slice(1, -1) : null;
   const aliasBannerHtml = aliasTarget
     ? `
@@ -623,6 +623,11 @@ export function renderSlideOverTokenDrawer(ds: ResolvedDesignSystem, path: strin
       })
       .join(' → ');
     controlsHtml = `
+      ${
+        hasClipTracks(entry.rawValue)
+          ? '<div class="gdt-drawer-alias-box"><p>이 클립은 테마의 시간 토큰을 따라 움직입니다. 여기서 수정하면 지금 값으로 고정됩니다.</p></div>'
+          : ''
+      }
       <div class="gdt-field-group">
         <label>트리거 유형 (Trigger)</label>
         <select data-tok-clip="${path}" data-clprop="trigger">

@@ -199,6 +199,8 @@ export interface PlannedScreenSpec {
   category: ScreenCatalogCategoryId;
   layer: ScreenLayer;
   notes?: string;
+  /** Paint a scene behind the UI in this screen's mockup (default: transparent stage) */
+  sceneBackdrop?: boolean;
 }
 
 /**

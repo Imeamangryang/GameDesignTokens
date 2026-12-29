@@ -1,5 +1,5 @@
 /**
- * Zero-Rust Instant Native Desktop App Launcher (`npm run desktop` / `gdt studio --app`)
+ * Zero-Rust Instant Native Desktop App Launcher
  * Starts the local hot-reload Studio server and opens a chromeless native OS application window
  * via Edge/Chrome `--app` mode (WebView2/Chromium) with live `fs.watch` workspace synchronization.
  */

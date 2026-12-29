@@ -7,6 +7,7 @@ import {
 } from '@gdt/renderer-web';
 import type { ScreenNode } from '@gdt/schema';
 import type { AppState, LiveAnimSnapshot } from '../../app/state.js';
+import { getKnownAssetIds } from '../assets/known-assets.js';
 
 export function updateLiveAnimBarDom(snap: LiveAnimSnapshot): void {
   const scrubber = document.getElementById('gdt-live-anim-scrubber') as HTMLInputElement | null;
@@ -137,7 +138,7 @@ export function syncIframeState(state: AppState): void {
 
   // Resolve any saved feedback pick-ids alongside standard nodes
   const openIds = state.feedback.items
-    .filter((it) => it.screenId === state.activeScreenId && it.status !== 'resolved')
+    .filter((it) => it.screenId === state.activeScreenId && it.status === 'open')
     .flatMap((it) => it.spatial.hitNodeIds)
     .filter(Boolean);
   if (openIds.length > 0) {
@@ -451,7 +452,7 @@ export function syncScreenFrame(state: AppState, cs: ReturnType<MasterClock['get
       );
       const highlighted = new Set<string>();
       for (const pin of state.feedback.items) {
-        if (pin.screenId === state.activeScreenId && pin.status !== 'resolved') {
+        if (pin.screenId === state.activeScreenId && pin.status === 'open') {
           for (const nid of pin.spatial.hitNodeIds) highlighted.add(nid);
         }
       }
@@ -463,6 +464,7 @@ export function syncScreenFrame(state: AppState, cs: ReturnType<MasterClock['get
         highlightedFeedbackNodeIds: highlighted,
         interactiveState: state.stageInteractiveState,
         pinMode: state.pinMode,
+        assetIds: getKnownAssetIds(),
       });
     }
   }
