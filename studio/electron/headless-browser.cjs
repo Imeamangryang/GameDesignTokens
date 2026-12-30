@@ -11,6 +11,7 @@ const { existsSync, mkdtempSync, readdirSync, rmSync } = require('node:fs');
 const { rm } = require('node:fs/promises');
 const { homedir, tmpdir } = require('node:os');
 const { delimiter, join } = require('node:path');
+const { describeInput } = require('./protocol-input.cjs');
 const { openRequestGate } = require('./request-gate.cjs');
 
 const START_TIMEOUT_MS = 20000;
@@ -36,9 +37,12 @@ const FLAGS = [
   '--disable-sync',
   '--force-device-scale-factor=1',
   '--mute-audio',
-  // Every request goes through the gate, loopback addresses and WebRTC included
+  // Every request goes through the gate, loopback addresses and WebRTC included. Chrome reads the policy only from this
+  // switch; the one named --force-webrtc-ip-handling-policy does nothing here
   '--proxy-bypass-list=<-loopback>',
-  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+  '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+  // The gate looks names up. WebRTC would do so past it, and a name can carry data to whoever answers for it
+  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
 ];
 
 function findInstalledBrowser() {
@@ -230,12 +234,16 @@ function consoleText(args) {
     .join(' ');
 }
 
+/** Level names of the protocol's console calls, as Electron reports them */
+const CONSOLE_LEVELS = { error: 'error', assert: 'error', warning: 'warning', debug: 'debug' };
+
 /** A page, and every frame the browser moved into a process of its own */
 class CapturePage {
   constructor(browser, { width, height }) {
     this.browser = browser;
     this.sessions = new Set();
     this.contexts = new Map();
+    this.contextWaiters = new Set();
     this.childFrames = [];
     this.handlers = new Map();
     this.destroyed = false;
@@ -264,6 +272,8 @@ class CapturePage {
     this.browser.listen(sessionId, (method, params) => this.onEvent(sessionId, method, params));
     await Promise.all([
       this.send('Runtime.enable', {}, sessionId),
+      // What the browser itself reports, such as a request the page's policy refused
+      this.send('Log.enable', {}, sessionId),
       this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId),
     ]);
   }
@@ -279,16 +289,28 @@ class CapturePage {
       this.browser.unlisten(params.sessionId);
     } else if (method === 'Page.frameAttached' && params.parentFrameId === this.targetId) {
       this.childFrames.push(params.frameId);
+    } else if (method === 'Page.frameDetached' && params.reason !== 'swap') {
+      // 'swap' is a frame that moved to a process of its own
+      this.childFrames = this.childFrames.filter((id) => id !== params.frameId);
+      this.contexts.delete(params.frameId);
+      for (const waiter of this.contextWaiters) waiter();
     } else if (method === 'Page.loadEventFired') {
       this.emit('load');
     } else if (method === 'Runtime.executionContextCreated') {
       const { id, auxData } = params.context;
-      if (auxData?.isDefault) this.contexts.set(auxData.frameId, { sessionId, contextId: id });
+      if (!auxData?.isDefault) return;
+      this.contexts.set(auxData.frameId, { sessionId, contextId: id });
+      for (const waiter of this.contextWaiters) waiter();
     } else if (method === 'Runtime.exceptionThrown') {
       const { text, exception } = params.exceptionDetails;
-      this.emit('console-message', { message: [text, exception && consoleText([exception])].filter(Boolean).join(' ') });
+      this.emit('console-message', {
+        level: 'error',
+        message: [text, exception && consoleText([exception])].filter(Boolean).join(' '),
+      });
     } else if (method === 'Runtime.consoleAPICalled') {
-      this.emit('console-message', { message: consoleText(params.args) });
+      this.emit('console-message', { level: CONSOLE_LEVELS[params.type] ?? 'info', message: consoleText(params.args) });
+    } else if (method === 'Log.entryAdded') {
+      this.emit('console-message', { level: params.entry.level, message: params.entry.text });
     }
   }
 
@@ -308,9 +330,24 @@ class CapturePage {
     await loaded;
   }
 
+  /** A frame in a process of its own can finish loading before its context is announced */
+  waitForContext(frameId) {
+    return new Promise((done, fail) => {
+      const check = () => {
+        const context = this.contexts.get(frameId);
+        const exists = !this.destroyed && (frameId === this.targetId || this.childFrames.includes(frameId));
+        if (!context && exists) return;
+        this.contextWaiters.delete(check);
+        if (context) done(context);
+        else fail(new Error('화면 프레임을 찾지 못했습니다'));
+      };
+      this.contextWaiters.add(check);
+      check();
+    });
+  }
+
   async evaluate(expression, frameId = this.targetId) {
-    const context = this.contexts.get(frameId);
-    if (!context) throw new Error('화면 프레임을 찾지 못했습니다');
+    const context = await this.waitForContext(frameId);
     const { result, exceptionDetails } = await this.send(
       'Runtime.evaluate',
       { expression, contextId: context.contextId, awaitPromise: true, returnByValue: true },
@@ -325,12 +362,19 @@ class CapturePage {
     return Buffer.from(data, 'base64');
   }
 
+  /** Ends when the frame, which is at the window's top left corner, has handled the event */
+  async input(event, frameId) {
+    const { sessionId } = await this.waitForContext(frameId);
+    for (const [method, params] of describeInput(event)) await this.send(method, params, sessionId);
+  }
+
   closeTarget() {
     return this.browser.send('Target.closeTarget', { targetId: this.targetId }).catch(() => {});
   }
 
   destroy() {
     this.destroyed = true;
+    for (const waiter of this.contextWaiters) waiter();
     for (const sessionId of this.sessions) this.browser.unlisten(sessionId);
     if (this.targetId) void this.closeTarget();
   }
@@ -354,6 +398,8 @@ function createWindowClass(openPage) {
         setWindowOpenHandler() {},
         on: (name, handler) => page.handlers.set(name, handler),
         executeJavaScript: (code) => page.evaluate(code),
+        /** Not Electron's: input for the one frame in the page, as openElectronInput gives it. The page has the focus already */
+        openInput: () => ({ send: (event) => page.input(event, page.childFrames[0]), close() {} }),
         capturePage: async (rect) => {
           const png = await page.picture(rect);
           const image = { isEmpty: () => png.length === 0, resize: () => image, toPNG: () => png };

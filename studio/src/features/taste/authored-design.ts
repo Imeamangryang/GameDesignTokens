@@ -43,6 +43,7 @@ export function applyAuthoredDesign(
   const editedMeanwhile = Object.entries(live.tokenOverrides ?? {}).filter(
     ([path, value]) => JSON.stringify(value) !== JSON.stringify(before.tokenOverrides?.[path])
   );
+  const sounds = live.authoredDesign?.sounds;
   const stillSet = Object.entries(base.tokenOverrides ?? {}).filter(([path]) => path in (live.tokenOverrides ?? {}));
   return {
     ...rest,
@@ -50,7 +51,8 @@ export function applyAuthoredDesign(
     vibeMacros: base.vibeMacros,
     conceptStyleReference: base.conceptStyleReference,
     tokenOverrides: Object.fromEntries([...stillSet, ...editedMeanwhile]),
-    authoredDesign,
+    // The new parts do not play them yet, but the script that made them would be lost with the old parts
+    authoredDesign: sounds ? { ...authoredDesign, sounds } : authoredDesign,
   };
 }
 

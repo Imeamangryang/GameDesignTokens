@@ -31,6 +31,14 @@ describe('assets in a custom screen', () => {
     expect(doc).not.toContain('evil.example');
   });
 
+  it('lets a screen call the sound function of the parts, which does nothing there', () => {
+    const doc = buildCustomScreenSrcdoc({ ...ctx, screen: { ...ctx.screen, spec: { ...spec, customJs: "gdtPlaySound('press')" } } });
+    const scripts = [...doc.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
+    const defines = scripts.findIndex((script) => script.includes('window.gdtPlaySound = function () {};'));
+    expect(defines).toBeGreaterThanOrEqual(0);
+    expect(defines).toBeLessThan(scripts.findIndex((script) => script.includes("gdtPlaySound('press')")));
+  });
+
   it('drops a style block with its content, and keeps the rest and every font', () => {
     const fontImports = Array.from({ length: 9 }, (_, i) => `https://fonts.googleapis.com/css2?family=F${i}`);
     const doc = buildCustomScreenSrcdoc({

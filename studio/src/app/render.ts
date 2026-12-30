@@ -9,6 +9,7 @@ import {
   renderPartSourceSwitch,
   showsAuthoredParts,
 } from '../features/playground/authored-parts-view.js';
+import { renderPartSounds } from '../features/playground/part-sounds-view.js';
 import { renderInteractivePlaygroundHtml } from '../features/playground/view.js';
 import { renderExportModalDialogHtml } from './export-view.js';
 import {
@@ -311,13 +312,19 @@ export function createStudioRenderer({
     `;
   }
 
-  /** A token edit in the lab must not reload the parts page */
+  /** Neither a token edit nor the mute button may reload the parts page */
   function tryPatchAuthoredParts(elapsedNow: number): boolean {
     const modalOpen = state.aiModalOpen || state.exportModalOpen || document.querySelector('.gdt-modal-backdrop');
-    if (state.stage !== 3 || modalOpen || topbarHtml !== renderTopbarHtml()) return false;
+    if (state.stage !== 3 || modalOpen) return false;
     labListScroll.remember();
     if (!patchAuthoredParts(state)) return false;
     labListScroll.restore();
+    const nextTopbar = renderTopbarHtml();
+    const topbar = root.querySelector<HTMLElement>(':scope > .gdt-topbar');
+    if (topbar && topbarHtml !== nextTopbar) {
+      root.querySelector(':scope > .gdt-next-step')?.remove();
+      topbar.outerHTML = topbarHtml = nextTopbar;
+    }
     const busySlot = document.getElementById('gdt-ai-busy-slot');
     if (busySlot) busySlot.innerHTML = renderBusyBarInnerHtml(elapsedNow);
     const toastSlot = document.getElementById('gdt-toast-slot');
@@ -375,7 +382,7 @@ export function createStudioRenderer({
     } else if (state.stage === 3) {
       const barTools = `${renderPartSourceSwitch(state.ds, state.pg)}${renderListButtonHtml(state.feedback)}`;
       stageBodyHtml = showsAuthoredParts(state.ds, state.pg)
-        ? renderAuthoredPartsHtml(state.ds, state.editingTokenPath, barTools)
+        ? renderAuthoredPartsHtml(state.ds, state.editingTokenPath, barTools, renderPartSounds(state))
         : renderInteractivePlaygroundHtml(state.ds, state.pg, state.editingTokenPath, barTools);
     } else {
       stageBodyHtml = renderScreenViewerHtml(buildScreenViewerOptions(cs));

@@ -196,7 +196,7 @@ async function ensureServer(root,{openPage,freshOnly=false}) {
   return server;
 }
 
-const TASK_NAMES={drafts:'시안 만들기',materialize:'토큰과 부품 만들기','screen-mockup':'화면 만들기','apply-feedback':'화면 고치기'};
+const TASK_NAMES={drafts:'시안 만들기',materialize:'토큰과 부품 만들기','screen-mockup':'화면 만들기','apply-feedback':'화면 고치기',sounds:'부품 소리 만들기'};
 
 const workName=work=>(TASK_NAMES[work.task]??work.task??'작업')+(work.stage==='review'?' · 결과를 보고 다듬기':'');
 const listImages=work=>work.images.length?['볼 이미지:',...work.images.map(path=>'- '+path)]:[];
@@ -242,7 +242,8 @@ function describeOutcome({task,screen,ok,canceled,error,drafts,warnings}) {
     drafts:'시안'+(drafts?' '+drafts+'개가':'이')+' 나왔습니다. 사용자가 보고 고르거나 의견을 말할 수 있습니다.',
     materialize:'고른 시안으로 토큰과 부품을 만들었습니다. 페이지는 화면 고르는 곳으로 넘어갑니다. 사용자에게 거기서 만들 화면을 골라 달라고 하세요.',
     'screen-mockup':"'"+screen?.name+"' 화면을 만들었습니다. 사용자가 보고 의견을 말할 수 있습니다.",
-    'apply-feedback':"'"+screen?.name+"' 화면을 고쳤습니다. 사용자가 다시 확인할 수 있습니다."
+    'apply-feedback':"'"+screen?.name+"' 화면을 고쳤습니다. 사용자가 다시 확인할 수 있습니다.",
+    sounds:'부품의 소리를 만들었습니다. 사용자가 부품 페이지에서 듣고 의견을 적을 수 있습니다.'
   };
   return ['- '+(done[task]??what+' 완료'),...warnings.map(text=>'  확인할 점: '+text)];
 }

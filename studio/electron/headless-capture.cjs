@@ -104,10 +104,12 @@ function createHeadlessCapture({ findBrowser = findInstalledBrowser } = {}) {
   if (!executable) return null;
   const browser = createHeadlessBrowser(executable);
   const { app, session, BrowserWindow } = browser.electron;
-  const runScreenCapture = createScreenCapture({ app, session, BrowserWindow });
+  const runScreenCapture = createScreenCapture({ app, session, BrowserWindow, openInput: (contents) => contents.openInput() });
   const failed = (err) => ({ ok: false, error: err instanceof Error ? err.message : String(err) });
 
   const captureScreen = (options) => browser.use(() => runScreenCapture(options)).catch(failed);
+  // See createScreenCapture: this browser looks up no names and has only the gate as a way out
+  captureScreen.isSealed = true;
 
   const captureSpecimen = async ({ html, css, fontImports = [], outPath, backdropColor = '#1c1c1e' }) => {
     mkdirSync(dirname(outPath), { recursive: true });

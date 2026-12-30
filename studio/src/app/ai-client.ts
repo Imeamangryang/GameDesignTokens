@@ -5,12 +5,12 @@
 
 import { claimAiWork, deleteJob, releaseAiWork, saveJob, type JobRecord } from './job-memory.js';
 import { whenSavesSettle } from '../workspace-sync.js';
-import type { AuthoredDesign, ConceptDraft, DraftPillars, ScreenSpec, TokenValue, UiStyleContract } from '@gdt/schema';
+import type { AuthoredDesign, AuthoredSounds, ConceptDraft, DraftPillars, ScreenSpec, TokenValue, UiStyleContract } from '@gdt/schema';
 
 export type AiConnectionMode = 'cli' | 'mcp' | 'local-engine';
 /** `chat` is the AI of the conversation this page was opened from; it answers through the local server */
 export type LocalCliId = 'claude' | 'codex' | 'gemini' | 'chat';
-export type AiTaskKind = 'drafts' | 'materialize' | 'screen-mockup' | 'apply-feedback';
+export type AiTaskKind = 'drafts' | 'materialize' | 'sounds' | 'screen-mockup' | 'apply-feedback';
 
 export interface AiCliInfo {
   id: LocalCliId;
@@ -49,6 +49,9 @@ export interface AiRunResponse {
   drafts?: ConceptDraft[];
   styleContract?: UiStyleContract;
   authoredDesign?: AuthoredDesign;
+  /** Sounds of the parts, already in the asset library, and the script of the parts that plays them */
+  sounds?: AuthoredSounds;
+  partsJs?: string;
   /** Only from a CLI that cannot work in a folder; it refines the pillar values instead of authoring a design */
   pillars?: DraftPillars;
   tokenOverrides?: Record<string, TokenValue>;

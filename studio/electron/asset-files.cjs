@@ -255,7 +255,19 @@ function readScreenSpecs(workspaceDir) {
   return { specs: legacy.specs, unreadable: [...legacy.unreadable, ...htmlFiles.map((name) => `screens/${name}`)] };
 }
 
-/** Which screens and compounds mention each asset */
+/** The parts of the project play their sounds by asset id */
+function readPartSounds(workspaceDir) {
+  const path = resolve(workspaceDir, 'gdt.project.json');
+  if (!fs.existsSync(path)) return { ids: [], unreadable: [] };
+  try {
+    const items = JSON.parse(fs.readFileSync(path, 'utf8')).authoredDesign?.sounds?.items ?? [];
+    return { ids: items.map((item) => item.assetId), unreadable: [] };
+  } catch {
+    return { ids: [], unreadable: ['gdt.project.json'] };
+  }
+}
+
+/** Which screens and compounds mention each asset, and which ones the parts play */
 function readUsage(workspaceDir) {
   const usage = {};
   const screens = readScreenSpecs(workspaceDir);
@@ -267,7 +279,9 @@ function readUsage(workspaceDir) {
       for (const id of ids) (usage[id] ??= []).push(user);
     }
   }
-  return { usage, unreadable: [...screens.unreadable, ...compounds.unreadable] };
+  const parts = readPartSounds(workspaceDir);
+  for (const id of new Set(parts.ids)) (usage[id] ??= []).push({ type: 'parts', id: 'parts', name: '시안 부품의 소리' });
+  return { usage, unreadable: [...screens.unreadable, ...compounds.unreadable, ...parts.unreadable] };
 }
 
 /**
@@ -357,6 +371,7 @@ function readAssetDataUrl(workspaceDir, id) {
 
 module.exports = {
   AssetStoreError,
+  MAX_TEXT_LENGTH,
   assetPaths,
   ensureAssetDir,
   fileType,

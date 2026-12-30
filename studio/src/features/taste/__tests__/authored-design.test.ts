@@ -30,6 +30,12 @@ describe('design made from a draft', () => {
     expect(next.tokenOverrides).toEqual({ 'spacing.md': px(12) });
   });
 
+  it('keeps the sounds, whose script would be lost with the old parts', () => {
+    const sounds = { script: 'sound()', items: [{ name: 'press', description: '누를 때', assetId: 'press' }] };
+    const before = project({ authoredDesign: { ...design, sounds } });
+    expect(finish(before, before).authoredDesign).toEqual({ ...design, sounds });
+  });
+
   it('carries over a token the last design added when the user edited it', () => {
     const before = project({
       authoredDesign: { ...design, tokens: { 'tab.rim': rim, 'tab.gap': rim } },

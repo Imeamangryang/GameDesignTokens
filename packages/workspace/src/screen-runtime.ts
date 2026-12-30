@@ -3,6 +3,8 @@
  * neighbouring screens and switches acts. The Studio ignores it and uses its own frame bridge.
  */
 export const SCREEN_RUNTIME_JS = `(function () {
+  // Sounds play only on the parts page so far; a screen may hold a call copied from the script of the parts
+  window.gdtPlaySound = function () {};
   var script = document.currentScript;
   var available = (script.getAttribute('data-screens') || '').split(',').filter(Boolean);
   var split = function (value) { return (value || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); };

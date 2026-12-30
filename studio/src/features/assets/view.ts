@@ -133,10 +133,12 @@ function renderDeleteArea(state: AssetLibraryState, item: AssetListItem): string
     return `<button type="button" class="gdt-btn ghost sm" data-asset-delete>${icon('trash', 12)} 삭제</button>`;
   }
   const users = prompt.usedBy.map((user) => escapeHtml(user.name)).join(', ');
+  const isInScreens = prompt.usedBy.some((user) => user.type !== 'parts');
+  const isInParts = prompt.usedBy.some((user) => user.type === 'parts');
   return `
     <div class="gdt-as-confirm" role="alert">
       <p>파일을 작업 폴더에서 지웁니다. 되돌릴 수 없습니다.</p>
-      ${users ? `<p><strong>사용 중:</strong> ${users}. 지우면 이 화면에서 보이지 않게 됩니다.</p>` : ''}
+      ${users ? `<p><strong>사용 중:</strong> ${users}.${isInScreens ? ' 지우면 이 화면에서 보이지 않게 됩니다.' : ''}${isInParts ? ' 지우면 부품에서 이 소리가 나지 않습니다.' : ''}</p>` : ''}
       ${prompt.unreadable.length ? `<p>읽지 못한 화면 파일이 있어 사용 여부를 확인하지 못했습니다: ${escapeHtml(prompt.unreadable.join(', '))}</p>` : ''}
       <button type="button" class="gdt-btn sm" data-asset-delete-cancel>취소</button>
       <button type="button" class="gdt-btn primary sm" data-asset-delete-confirm>삭제</button>

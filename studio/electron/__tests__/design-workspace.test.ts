@@ -104,6 +104,131 @@ describe('design workspace', () => {
     expect(res.authoredDesign?.parts.css).toBe('.tab{color:blue}');
   });
 
+  it('has the author look at a disabled part that reacts to the pointer, and tells the user when it stays', async () => {
+    const message = '비활성인데 마우스를 올리면 모습이 바뀝니다: tab (color)';
+    const prompts: string[] = [];
+    const res = await run({
+      captureScreen: async (options: { outDir: string; checkStates?: boolean }) => ({
+        ...(await capture(options)),
+        issues: options.checkStates ? [{ kind: 'state', message }] : [],
+      }),
+      runAgent: async ({ prompt, cwd }: AgentCall) => {
+        prompts.push(prompt);
+        write(cwd, {});
+        return { ok: true };
+      },
+    });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain(message);
+    expect(res.ok).toBe(true);
+    expect(res.warnings).toEqual([message]);
+  });
+
+  it('hands over the moments the author asked for, and does not take their problems for errors of the design', async () => {
+    const calls: AgentCall[] = [];
+    const asked: unknown[] = [];
+    const res = await run({
+      captureScreen: async (options: { outDir: string; moments: unknown[] }) => {
+        asked.push(options.moments);
+        const path = join(options.outDir, 'moment-1-1.png');
+        return {
+          ...(await capture(options)),
+          moments: [{ name: 'down', time: '96-120 ms after press .tab', path }],
+          issues: [{ kind: 'console', message: 'WebGL: program not valid' }],
+        };
+      },
+      runAgent: async (call: AgentCall) => {
+        calls.push(call);
+        write(call.cwd, {});
+        const bad = calls.length === 1 ? { odd: [{ shake: '.tab' }] } : {};
+        const down = [{ press: '.tab' }, { wait: 90 }, { picture: '.tab' }];
+        writeFileSync(join(call.cwd, 'target/moments.json'), JSON.stringify({ down, ...bad }));
+        return { ok: true };
+      },
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.prompt).toContain('- moments.json (optional)');
+    expect(asked[0]).toEqual([{ name: 'down', steps: [{ press: '.tab' }, { wait: 90 }, { picture: '.tab' }] }]);
+    expect(calls[1]!.prompt).toContain('- render-1/moment-1-1.png — "down", 96-120 ms after press .tab');
+    expect(calls[1]!.prompt).toContain('"odd" was not taken: step 1 {"shake":".tab"}');
+    expect(calls[1]!.prompt).toContain('- WebGL: program not valid');
+    expect(calls[1]!.imagePaths.slice(0, 2).map((path) => path.split(/[\\/]/).pop())).toEqual(['render-1.png', 'moment-1-1.png']);
+    expect(res.warnings).toEqual(['부품 페이지의 브라우저 콘솔에 남은 경고와 오류 1개']);
+  });
+
+  /** Plays every moment asked for, and adds the issues of that round */
+  const playing = (issuesOf: (round: number) => object[]) => {
+    let round = 0;
+    return async (options: { outDir: string; moments: { name: string }[] }) => ({
+      ...(await capture(options)),
+      moments: options.moments.map(({ name }) => ({ name, time: '1-2 ms after hover .tab', path: join(options.outDir, `${name}.png`) })),
+      issues: issuesOf((round += 1)),
+    });
+  };
+  const moment = (name: string) => ({ [name]: [{ hover: '.tab' }, { picture: true }] });
+
+  it.each([
+    ['the moments changed', [moment('a'), moment('b'), moment('c')], () => [], 3],
+    ['the moments were only written another way', [moment('a'), moment('a')], () => [], 2],
+    ['the console says something new', [{}, {}, {}], (round: number) => [{ kind: 'console', message: `new ${round}` }], 3],
+    ['the console repeats itself', [{}, {}], () => [{ kind: 'console', message: 'same' }], 2],
+    ['only a note is left', [moment('a'), moment('a')], () => [{ kind: 'moment-note', message: 'cut' }], 2],
+  ])('reviews twice at most, the second time only for something unseen: %s', async (_when, written, issuesOf, rounds) => {
+    const prompts: string[] = [];
+    await run({
+      captureScreen: playing(issuesOf),
+      runAgent: async ({ prompt, cwd }: AgentCall) => {
+        const moments = written[prompts.length]!;
+        prompts.push(prompt);
+        write(cwd, {});
+        writeFileSync(join(cwd, 'target/moments.json'), JSON.stringify(moments, null, prompts.length));
+        return { ok: true };
+      },
+    });
+    expect(prompts).toHaveLength(rounds);
+    expect(prompts.map((prompt) => prompt.includes('This is the last review.'))).toEqual([false, false, true].slice(0, rounds));
+    if (rounds === 3 && 'b' in written[1]!) expect(prompts[2]).toContain('- render-2/b.png — "b"');
+  });
+
+  it('sums up for the user what the last round left', async () => {
+    const res = await run({
+      captureScreen: async (options: { outDir: string; moments: { name: string }[] }) => ({
+        ...(await playing(() => [
+          { kind: 'moment', message: '"a" stopped' },
+          { kind: 'moment-note', message: 'cut' },
+          { kind: 'console', message: 'one' },
+        ])(options)),
+        moreConsole: 4,
+      }),
+      runAgent: async ({ prompt, cwd, stage }: AgentCall) => {
+        if (stage === 'review') expect(prompt).toContain('- one\n- (4 more different messages)');
+        write(cwd, {});
+        return { ok: true };
+      },
+    });
+    expect(res.warnings).toEqual(['움직임을 확인하려던 장면에 남은 문제 1개', '부품 페이지의 브라우저 콘솔에 남은 경고와 오류 5개']);
+  });
+
+  it('hands over a long console message as a file, whole', async () => {
+    const message = `start ${'x'.repeat(2_000_000)} end`;
+    let reviewed = false;
+    await run({
+      captureScreen: playing(() => [{ kind: 'console', message }]),
+      runAgent: async ({ prompt, cwd, stage }: AgentCall) => {
+        write(cwd, {});
+        if (stage === 'review') {
+          reviewed = true;
+          expect(prompt).toContain('- start xxx');
+          expect(prompt).toContain(`all ${message.length} characters are in render-1/console-1.txt`);
+          expect(prompt.length).toBeLessThan(20000);
+          expect(readFileSync(join(cwd, 'render-1/console-1.txt'), 'utf8')).toBe(message);
+        }
+        return { ok: true };
+      },
+    });
+    expect(reviewed).toBe(true);
+  });
+
   it('keeps the earlier result when a review breaks it', async () => {
     const res = await run({
       captureScreen: capture,

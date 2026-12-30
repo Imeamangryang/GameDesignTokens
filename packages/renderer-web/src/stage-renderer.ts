@@ -2520,6 +2520,8 @@ ${safeHtml}
 </div>${noticeHtml}
 <script>window.__GDT_HAS_CUSTOM_JS__=${hasCustomJs ? 'true' : 'false'};window.__GDT_INIT_PIN_MODE__=${initPinMode ? 'true' : 'false'};</script>
 <script>
+// Sounds play only on the parts page so far; a screen may hold a call copied from the script of the parts
+window.gdtPlaySound = function () {};
 ${IFRAME_STUDIO_BRIDGE_JS}
 </script>
 ${

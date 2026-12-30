@@ -19,6 +19,11 @@ export interface PlaygroundState {
   motionScheme: LabMotionScheme;
   slotCount: 6 | 12;
   loadingSkeleton: boolean;
+  /** 소리를 다시 만들 때 함께 보낼 메모와, 메모가 가리키는 소리. 비어 있으면 전체 */
+  soundNote: string;
+  soundAbout: string;
+  /** 리소스에서 파일이 사라져 들을 수 없는 소리 */
+  missingSounds: string[];
 }
 
 export function createInitialPlaygroundState(): PlaygroundState {
@@ -35,6 +40,9 @@ export function createInitialPlaygroundState(): PlaygroundState {
     motionScheme: 'productive',
     slotCount: 6,
     loadingSkeleton: false,
+    soundNote: '',
+    soundAbout: '',
+    missingSounds: [],
   };
 }
 

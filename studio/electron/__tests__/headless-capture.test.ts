@@ -28,6 +28,21 @@ const { createHeadlessCapture } = createRequire(import.meta.url)('../headless-ca
   createHeadlessCapture: (options?: { findBrowser?: () => string | null }) => Capture | null;
 };
 
+type Runner = { executeJavaScript: (code: string) => Promise<unknown> };
+type HeadlessWindow = {
+  loadURL: (url: string) => Promise<void>;
+  destroy: () => void;
+  webContents: Runner & { mainFrame: { frames: Runner[] } };
+};
+const { createHeadlessBrowser, findInstalledBrowser } = createRequire(import.meta.url)('../headless-browser.cjs') as {
+  findInstalledBrowser: () => string | null;
+  createHeadlessBrowser: (executable: string) => {
+    electron: { session: { fromPartition: () => unknown }; BrowserWindow: new (options: Record<string, unknown>) => HeadlessWindow };
+    use: (work: () => Promise<void>) => Promise<void>;
+    close: () => Promise<void>;
+  };
+};
+
 const capture = createHeadlessCapture();
 const pngSize = (path: string) => {
   const png = readFileSync(path);
@@ -107,6 +122,42 @@ describe.skipIf(!capture)('capture in an installed browser', () => {
     });
     expect(res.shots.map((shot) => pngSize(shot.path))).toEqual(Array(8).fill([1200, 1200]));
     expect(res.uncapturedHeight).toBe(400);
+  }, 60000);
+
+  it('names disabled controls that still react to the pointer, by the cascade of the page', async () => {
+    const documentHtml = `<style>
+      button{transition:color 1s}
+      .bad:hover{color:red} .bad:disabled{opacity:.4}
+      .chip:hover > i{background:red}
+      .good:hover{color:red} .good:disabled{color:gray}
+      .guarded:not(:disabled):hover{color:red}
+      .through:hover{color:red} .through:disabled{pointer-events:none}
+      </style><div id="gdt-stage-root"><button class="bad" disabled>가</button><button class="chip" disabled><i>나</i></button>
+      <button class="good" disabled>다</button><button class="guarded" disabled>라</button><button class="bad on">마</button><button class="through" disabled>바</button></div>`;
+    const options = { documentHtml, outDir: join(dir, 'states'), actIds: ['default'] };
+    const res = await capture!.captureScreen({ ...options, checkStates: true });
+    expect(res.issues).toEqual([
+      { kind: 'state', message: '비활성인데 마우스를 올리면 모습이 바뀝니다: bad (color)' },
+      { kind: 'state', message: '비활성인데 마우스를 올리면 모습이 바뀝니다: chip (background-color)' },
+    ]);
+    expect((await capture!.captureScreen(options)).issues).toEqual([]);
+  }, 60000);
+
+  it('names a frame that is gone instead of waiting for it', async () => {
+    const browser = createHeadlessBrowser(findInstalledBrowser()!);
+    try {
+      await browser.use(async () => {
+        const win = new browser.electron.BrowserWindow({ width: 100, height: 100, webPreferences: { session: browser.electron.session.fromPartition() } });
+        await win.loadURL('data:text/html,<iframe sandbox="allow-scripts" srcdoc="<p>x</p>"></iframe>');
+        const [frame] = win.webContents.mainFrame.frames;
+        expect(await frame!.executeJavaScript('1 + 1')).toBe(2);
+        await win.webContents.executeJavaScript(`document.querySelector('iframe').remove()`);
+        await expect(frame!.executeJavaScript('1 + 1')).rejects.toThrow('화면 프레임을 찾지 못했습니다');
+        win.destroy();
+      });
+    } finally {
+      await browser.close();
+    }
   }, 60000);
 
   it('takes a specimen, also while a screen is being captured', async () => {

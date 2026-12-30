@@ -2,6 +2,8 @@ import { buildDesignSystemCssVarsMap } from '@gdt/renderer-web';
 import type { StudioContext } from '../../app/context.js';
 import type { AppState } from '../../app/state.js';
 import { authoredPartsSignature, renderAuthoredDockContent, showsAuthoredParts } from './authored-parts-view.js';
+import { sendMuted } from './part-sounds-frame.js';
+import { renderPartSounds } from './part-sounds-view.js';
 import type { PlaygroundState } from './state.js';
 
 const partsFrame = () => document.getElementById('gdt-parts-iframe') as HTMLIFrameElement | null;
@@ -16,7 +18,8 @@ export function patchAuthoredParts(state: AppState): boolean {
     { __gdtParent: true, type: 'gdt:set-tokens', vars: buildDesignSystemCssVarsMap(state.ds) },
     '*'
   );
-  dock.innerHTML = renderAuthoredDockContent(state.ds, state.editingTokenPath);
+  sendMuted(frame, state.muted);
+  dock.innerHTML = renderAuthoredDockContent(state.ds, state.editingTokenPath, renderPartSounds(state));
   return true;
 }
 

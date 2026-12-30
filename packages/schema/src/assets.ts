@@ -49,7 +49,7 @@ export interface AssetListItem extends AssetItem {
 }
 
 export interface AssetUsage {
-  type: 'screen' | 'compound';
+  type: 'screen' | 'compound' | 'parts';
   id: string;
   name: string;
 }
@@ -60,6 +60,6 @@ export interface AssetListResponse {
   items: AssetListItem[];
   /** Asset id -> where it is used. Assets nobody uses are left out */
   usage: Record<string, AssetUsage[]>;
-  /** Screen or compound files that could not be read, so their usage is unknown */
+  /** Screen, compound or project files that could not be read, so their usage is unknown */
   unreadable: string[];
 }

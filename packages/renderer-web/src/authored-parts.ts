@@ -6,6 +6,7 @@
 
 import { tokenPathToCssVar, type ResolvedDesignSystem } from '@gdt/core';
 import type { AuthoredParts } from '@gdt/schema';
+import { PARTS_SOUND_JS } from './parts-sound-bridge.js';
 import {
   IFRAME_BASE_CSS,
   buildCompiledMotionClipsCss,
@@ -34,12 +35,13 @@ const BOARD_CSP = [
   "form-action 'none'",
 ].join('; ');
 
-/** Live token updates */
+/** Live token updates. The event is for scripts that have read a variable, since CSS follows by itself */
 const BOARD_BRIDGE_JS = `(function () {
   window.addEventListener('message', function (ev) {
     var msg = ev.data;
     if (ev.source !== window.parent || !msg || !msg.__gdtParent || msg.type !== 'gdt:set-tokens') return;
     for (var name in msg.vars) document.documentElement.style.setProperty(name, msg.vars[name]);
+    window.dispatchEvent(new Event('gdt:tokens-changed'));
   });
 })();`;
 
@@ -64,6 +66,7 @@ ${parts.css.replace(/<\/style/gi, '<\\/style')}
 ${parts.html}
 </div>
 <script>${BOARD_BRIDGE_JS}</script>
+<script>${PARTS_SOUND_JS}</script>
 ${js && `<script>(function () { try {\n${js}\n} catch (err) { console.warn('[GDT Screen JS]', err); } })();</script>`}
 </body>
 </html>`;

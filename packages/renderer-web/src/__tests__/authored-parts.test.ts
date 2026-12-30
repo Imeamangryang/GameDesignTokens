@@ -66,6 +66,24 @@ describe('authored parts page', () => {
     expect(page).toContain("default-src 'none'");
   });
 
+  it('tells scripts about edited tokens after the variables have changed, and only then', () => {
+    const bridge = /<script>(\(function[\s\S]*?)<\/script>/.exec(buildAuthoredPartsDocument(ds, parts))![1]!;
+    const log: string[] = [];
+    let receive: (event: unknown) => void = () => {};
+    const parent = {};
+    const page = {
+      parent,
+      addEventListener: (_name: string, listener: typeof receive) => (receive = listener),
+      dispatchEvent: (event: Event) => log.push(event.type),
+    };
+    const root = { style: { setProperty: (name: string, value: string) => log.push(`${name}=${value}`) } };
+    new Function('window', 'document', bridge)(page, { documentElement: root });
+    receive({ source: parent, data: { __gdtParent: true, type: 'gdt:set-act' } });
+    receive({ source: {}, data: { __gdtParent: true, type: 'gdt:set-tokens', vars: { '--gdt-a': '1' } } });
+    receive({ source: parent, data: { __gdtParent: true, type: 'gdt:set-tokens', vars: { '--gdt-a': '1', '--gdt-b': '2' } } });
+    expect(log).toEqual(['--gdt-a=1', '--gdt-b=2', 'gdt:tokens-changed']);
+  });
+
   it('finds the tokens behind the variables, and the variables behind nothing', () => {
     expect(listPartTokenPaths(ds, parts).sort()).toEqual(
       ['color.accent.primary', 'interaction.hover', 'shape.panel', 'tab.rimWidth'].sort()

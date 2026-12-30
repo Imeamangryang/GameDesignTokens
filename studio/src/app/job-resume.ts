@@ -9,6 +9,7 @@
  */
 
 import type { ConceptDraftSession, ProjectCompositionSpec } from '@gdt/schema';
+import { runSoundTask, type SoundRunInputs } from '../features/playground/part-sounds-run.js';
 import { resumeMakeQueue } from '../features/screen-viewer/make-queue.js';
 import { runScreenTask, type ScreenRunInputs, type ScreenTask } from '../features/screen-viewer/screen-run.js';
 import { handleConceptClick } from '../features/taste/handlers.js';
@@ -150,6 +151,14 @@ async function pickUpScreenJob(context: StudioContext, record: JobRecord): Promi
   else await settled;
 }
 
+async function pickUpSoundJob(context: StudioContext, record: JobRecord): Promise<void> {
+  context.state.stage = 3;
+  const settled = new Promise<void>((done) => reattachNextRun(record, done));
+  await runSoundTask(context, record.inputs as SoundRunInputs);
+  if (dropReattach()) await deleteJob(record.jobId);
+  else await settled;
+}
+
 /** Making screens again long after the page was closed would surprise the user; they stay on the list as pending */
 const QUEUE_FRESH_MS = 15 * 60 * 1000;
 
@@ -172,6 +181,7 @@ async function pickUp(context: StudioContext): Promise<void> {
   if (getActiveCliInfo(state.aiStatus, state.selectedCli)) {
     for (const record of jobs) {
       if (record.task === 'drafts' || record.task === 'materialize') await pickUpConceptJob(context, record);
+      else if (record.task === 'sounds') await pickUpSoundJob(context, record);
       else if (queue?.done.includes(screenIdOf(record)!)) await deleteJob(record.jobId);
       else if (!queue || queue.current !== screenIdOf(record)) await pickUpScreenJob(context, record);
     }

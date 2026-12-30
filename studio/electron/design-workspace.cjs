@@ -11,6 +11,7 @@ const { existsSync, mkdirSync, mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, relative } = require('node:path');
 const { PARTS_PAGE_WIDTH, copyReferences, readText, writeSpecimen, writeText } = require('./agent-folder.cjs');
+const { parseMoments } = require('./moments.cjs');
 const {
   SCENE_ART_NOTE,
   convertHex,
@@ -24,6 +25,12 @@ const {
 
 /** Looks at the render once, then once more only while something does not work or does not come from a token */
 const MAX_REVIEWS = 2;
+
+/** Kinds of issues from the capture that do not mean the design is broken */
+const NOT_AN_ERROR = new Set(['layout', 'state', 'moment', 'moment-note', 'input', 'console']);
+
+/** A longer console message is handed over as a file, with this much of it in the prompt */
+const CONSOLE_PREVIEW = 1000;
 
 /** What is in a <style> of parts.html styles only the page that shows the parts, and reaches no screen */
 const PAGE_STYLE = /<style\b[^>]*>[\s\S]*?<\/style>/gi;
@@ -63,10 +70,13 @@ function findClassesInUse(parts, screens) {
   return [...new Set(words)].filter((word) => known.has(word)).sort();
 }
 
-function buildDesignBrief({ payload, references, borrowed, classesInUse }) {
+const MOMENTS_FORMAT =
+  '- moments.json (optional) — what you want to see of the page while it is used: {"name": [step, ...]}. Each name starts on a freshly loaded page and plays its steps in order with a real pointer and keyboard. Its pictures, with the time that really passed, come back to you in a review of your work. There are at most two reviews, the second only when something does not work yet, the console has a new message or moments.json has changed. A step is one of {"hover": "css selector"}, {"press": "css selector"} (the button stays down), {"release": true}, {"leave": true} (the pointer leaves the page), {"focus": "css selector"}, {"key": "Enter"} (a KeyboardEvent.key), {"wait": milliseconds}, {"picture": "css selector"} (the area of that element) or {"picture": true} (the page in view). Warnings and errors in the browser console come back too.';
+
+function buildDesignBrief({ payload, references, borrowed, classesInUse, canCapture }) {
   const userTokens = Object.keys(payload.baseProject.tokenOverrides ?? {});
   return [
-    'The user has confirmed the look of their game UI. Turn it into the design system the whole game will be built from: its tokens, and its reusable parts with every state they need. Someone who sees your parts next to the confirmed look should take them for the same design. Take the time and space it needs.',
+    'The user has confirmed the look of their game UI. Turn it into the design system the whole game will be built from: its tokens, and its reusable parts with every state they need. These are the common parts any screen can use. Whole screens, and whatever belongs to one kind of screen or to the story of the game, are made later, each in its own screen. Someone who sees your parts next to the confirmed look should take them for the same design. Take the time and space it needs.',
     payload.prompt && `Game concept:\n${payload.prompt}`,
     [
       'In this folder:',
@@ -83,12 +93,16 @@ function buildDesignBrief({ payload, references, borrowed, classesInUse }) {
     [
       'Files in target/:',
       '- tokens.json — {"token.path": value} for each token you change. A new token is {"token.path": {"$type": "...", "$value": ..., "$description": "한국어 설명"}}, with a $type found in ../tokens.json. Colours may be hex, and "{other.token}" refers to another token.',
-      '- parts.html, parts.css, parts.js (optional) — one page that shows every part in its states. Any CSS works.',
+      '- parts.html, parts.css, parts.js (optional) — one page that shows every part in its states. It is a reference: a sample of a state keeps showing that state, also under the pointer, and a part to try out is separate from the samples. The parts may answer the player with materials of their own, made with whatever runs on this page; its policy blocks eval, WebAssembly, workers, nested frames, media files and fetching.',
+      canCapture && MOMENTS_FORMAT,
       `- meta.json — {"summary": "한국어 한 문장", "fontImports": []}. Fonts come from Google Fonts or jsDelivr.`,
       'A token is available in CSS as a variable named after its path: color.surface.panel is var(--gdt-color-surface-panel), and so does a new token that holds a colour, number, size, time, easing curve or font. tokens.css lists every variable there is now. Users later edit tokens to retune the design, so the colours, fonts and times of the parts come from tokens; where none fits, add one with a meaningful name. ' +
         SCENE_ART_NOTE,
-      `Every game screen loads parts.css next to its own CSS. So its rules hold without the page that shows them, its class names share one prefix that a screen would not use by chance, and what only this page needs goes in a <style> in parts.html. The page is viewed about ${PARTS_PAGE_WIDTH}px wide and can be as tall as you like. Artwork is inline SVG or CSS; other URLs do not load.`,
-    ].join('\n'),
+      'When a token is edited while the page is open, its variable changes in place and window gets a "gdt:tokens-changed" event.',
+      `Every game screen loads parts.css next to its own CSS, but not parts.js. So its rules hold without the page that shows them, its class names share one prefix that a screen would not use by chance, and what only this page needs goes in a <style> in parts.html. The page is viewed about ${PARTS_PAGE_WIDTH}px wide and can be as tall as you like. Apart from the fonts, external URLs do not load.`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
     userTokens.length > 0 &&
       `The user set these tokens by hand. Their values are already in tokens.json and win over yours: ${userTokens.join(', ')}`,
     'Finish by saving the files. A short closing sentence is enough as your reply.',
@@ -97,21 +111,38 @@ function buildDesignBrief({ payload, references, borrowed, classesInUse }) {
     .join('\n\n');
 }
 
-function buildReviewBrief(brief, { shots, uncapturedHeight, errors, clashes, layoutIssues, rawValues, pageRawValues }) {
+/** What moments that changed have shown, or console messages, since the last review */
+function hasUnseen(result, seen) {
+  return (
+    (result.moments.length + result.momentNotes.length > 0 && result.momentsAsked !== seen.momentsAsked) ||
+    result.consoleIssues.some((message) => !seen.consoleIssues.includes(message))
+  );
+}
+
+function buildReviewBrief(brief, result, isLast) {
+  const { shots, moments, uncapturedHeight, errors, clashes, layoutIssues, stateIssues, rawValues, pageRawValues } = result;
+  const { momentIssues, momentNotes, inputIssues, consoleLines } = result;
+  const aboutMoments = [...momentIssues, ...momentNotes, ...inputIssues];
   const problems = [...errors, ...clashes];
+  const noticed = [...stateIssues, ...layoutIssues];
   return [
     brief,
     '---',
     shots.length > 0
       ? `Your work in target/ has been rendered, top to bottom, to ${shots.map((s) => s.file).join(', ')}. Compare it with style/ and improve whatever does not hold up.`
       : 'Your work in target/ has been checked.',
+    isLast && 'This is the last review.',
     uncapturedHeight > 0 && `The last ${uncapturedHeight}px of the page did not fit in the pictures.`,
+    moments.length > 0 &&
+      `Pictures of target/moments.json:\n${moments.map((m) => `- ${m.file} — "${m.name}", ${m.time}`).join('\n')}`,
+    aboutMoments.length > 0 && `About target/moments.json:\n${aboutMoments.map((p) => `- ${p}`).join('\n')}`,
     problems.length > 0 && `These do not work yet:\n${problems.map((p) => `- ${p}`).join('\n')}`,
     rawValues.length > 0 && describeRawValues(rawValues, 'target/parts'),
     pageRawValues.length > 0 &&
       `So do these, but they style only the page that shows the parts, so they matter less:\n${listRawValues(pageRawValues, 'target/parts')}`,
-    layoutIssues.length > 0 &&
-      `An automatic check, which can be wrong, noticed:\n${layoutIssues.map((p) => `- ${p}`).join('\n')}`,
+    consoleLines.length > 0 && `The browser console said:\n${consoleLines.map((p) => `- ${p}`).join('\n')}`,
+    noticed.length > 0 &&
+      `An automatic check, which can be wrong, noticed:\n${noticed.map((p) => `- ${p}`).join('\n')}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -168,7 +199,7 @@ async function runDesignWorkspaceTask({
       writeText(join(dir, 'current-parts', 'parts.css'), currentParts.css);
       writeText(join(dir, 'current-parts', 'parts.js'), currentParts.js);
     }
-    const brief = buildDesignBrief({ payload, references, borrowed, classesInUse });
+    const brief = buildDesignBrief({ payload, references, borrowed, classesInUse, canCapture: Boolean(captureScreen) });
     const contextImages = [
       join(dir, 'style', 'specimen.png'),
       ...borrowed.map((b) => join(dir, b.dir, 'specimen.png')),
@@ -205,24 +236,50 @@ async function runDesignWorkspaceTask({
       const dropped = classesInUse.filter((name) => !known.has(name));
       if (dropped.length > 0) errors.push(`Finished screens use classes that parts.css no longer has: ${dropped.join(', ')}`);
       const usable = Boolean(preview.documentHtml && parts.html.trim() && parts.css.trim());
-      const result = { design, summary: meta.summary, errors, clashes, layoutIssues: [], ...findPartValues(parts, findRawValues), usable, shots: [], uncapturedHeight: 0 };
+      const result = { design, summary: meta.summary, errors, clashes, layoutIssues: [], stateIssues: [], momentIssues: [], momentNotes: [], inputIssues: [], consoleIssues: [], consoleLines: [], moreConsole: 0, moments: [], momentsAsked: '', ...findPartValues(parts, findRawValues), usable, shots: [], uncapturedHeight: 0 };
       if (!usable || !captureScreen || isCanceled()) return result;
 
+      // Kept apart from the errors: they are about looking at the design, not about the design
+      const momentIssues = [];
+      const { moments, problems } = parseMoments(readJson(join(target, 'moments.json'), momentIssues));
+      momentIssues.push(...problems);
+      const fileOf = (path) => relative(dir, path).replace(/\\/g, '/');
       const captured = await captureScreen({
         documentHtml: preview.documentHtml,
         outDir: join(dir, outName),
         actIds: ['default'],
         width: PARTS_PAGE_WIDTH,
         fitHeight: true,
+        checkStates: true,
+        reportConsole: true,
+        moments,
+        isCanceled,
       });
-      if (!captured.ok) return { ...result, captureError: captured.error };
-      const messages = (isLayout) =>
-        captured.issues.filter((issue) => (issue.kind === 'layout') === isLayout).map((issue) => issue.message);
-      errors.push(...messages(false));
+      if (!captured.ok) return { ...result, momentIssues, captureError: captured.error };
+      const noticed = (kind) => captured.issues.filter((issue) => issue.kind === kind).map((issue) => issue.message);
+      const consoleIssues = noticed('console');
+      const moreConsole = captured.moreConsole ?? 0;
+      const consoleLines = consoleIssues.map((message, index) => {
+        if (message.length <= CONSOLE_PREVIEW) return message;
+        const path = join(dir, outName, `console-${index + 1}.txt`);
+        writeText(path, message);
+        return `${message.slice(0, CONSOLE_PREVIEW)}… (the beginning; all ${message.length} characters are in ${fileOf(path)})`;
+      });
+      if (moreConsole > 0) consoleLines.push(`(${moreConsole} more different messages)`);
+      errors.push(...captured.issues.filter(({ kind }) => !NOT_AN_ERROR.has(kind)).map((issue) => issue.message));
       return {
         ...result,
-        layoutIssues: messages(true),
-        shots: captured.shots.map(({ path }) => ({ path, file: relative(dir, path).replace(/\\/g, '/') })),
+        layoutIssues: noticed('layout'),
+        stateIssues: noticed('state'),
+        momentIssues: [...momentIssues, ...noticed('moment')],
+        momentNotes: noticed('moment-note'),
+        inputIssues: noticed('input'),
+        consoleIssues,
+        consoleLines,
+        moreConsole,
+        momentsAsked: JSON.stringify(moments),
+        shots: captured.shots.map(({ path }) => ({ path, file: fileOf(path) })),
+        moments: (captured.moments ?? []).map((moment) => ({ ...moment, file: fileOf(moment.path) })),
         uncapturedHeight: captured.uncapturedHeight ?? 0,
       };
     };
@@ -233,15 +290,17 @@ async function runDesignWorkspaceTask({
     report('만든 부품 확인 중');
     let result = await inspect('render-1');
     const warnings = [];
+    let seen = null;
 
     for (let review = 1; review <= MAX_REVIEWS; review += 1) {
-      const worthReviewing = result.errors.length + result.clashes.length + result.rawValues.length > 0 || (review === 1 && result.shots.length > 0);
+      const worthReviewing = result.errors.length + result.clashes.length + result.rawValues.length + result.momentIssues.length > 0 || (seen ? hasUnseen(result, seen) : result.shots.length > 0);
       if (!worthReviewing) break;
       if (isCanceled()) return canceled;
+      seen = result;
       const reviewed = await runAgent({
-        prompt: buildReviewBrief(brief, result),
+        prompt: buildReviewBrief(brief, result, review === MAX_REVIEWS),
         cwd: dir,
-        imagePaths: [...result.shots.map((s) => s.path), ...contextImages],
+        imagePaths: [...result.shots, ...result.moments].map((picture) => picture.path).concat(contextImages),
         stage: 'review',
       });
       if (isCanceled()) return canceled;
@@ -262,10 +321,13 @@ async function runDesignWorkspaceTask({
 
     if (result.captureError) warnings.push(`렌더링 확인에 실패했습니다: ${result.captureError}`);
     if (!captureScreen) warnings.push('이 환경에서는 화면을 찍을 수 없어 렌더링 확인을 건너뛰었습니다.');
-    warnings.push(...result.errors, ...result.clashes);
+    warnings.push(...result.errors, ...result.clashes, ...result.stateIssues, ...result.inputIssues);
     if (result.layoutIssues.length > 0) {
       warnings.push(`글자가 잘리거나 화면 밖으로 나간 것으로 보이는 곳 ${result.layoutIssues.length}개`);
     }
+    if (result.momentIssues.length > 0) warnings.push(`움직임을 확인하려던 장면에 남은 문제 ${result.momentIssues.length}개`);
+    const consoleCount = result.consoleIssues.length + result.moreConsole;
+    if (consoleCount > 0) warnings.push(`부품 페이지의 브라우저 콘솔에 남은 경고와 오류 ${consoleCount}개`);
     const rawValueCount = result.rawValues.length;
     if (rawValueCount > 0) warnings.push(rawValueWarning(rawValueCount));
     return { ok: true, authoredDesign: result.design, summary: result.summary, warnings, rawValueCount };

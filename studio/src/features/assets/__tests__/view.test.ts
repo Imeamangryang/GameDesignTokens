@@ -47,7 +47,9 @@ describe('asset library view', () => {
     state.items = [item({})];
     state.selectedId = 'sword';
     state.deletePrompt = { id: 'sword', usedBy: [{ type: 'screen', id: 'battle', name: '전투' }], unreadable: [] };
-    expect(renderAssetDetail(state)).toMatch(/사용 중:<\/strong> 전투/);
+    expect(renderAssetDetail(state)).toMatch(/사용 중:<\/strong> 전투\. 지우면 이 화면에서 보이지 않게 됩니다\.</);
+    state.deletePrompt = { id: 'sword', usedBy: [{ type: 'parts', id: 'parts', name: '시안 부품의 소리' }], unreadable: [] };
+    expect(renderAssetDetail(state)).toMatch(/시안 부품의 소리\. 지우면 부품에서 이 소리가 나지 않습니다\.</);
   });
 
   it('keeps text that could not be saved, escaped', () => {

@@ -21,6 +21,7 @@ const { CHAT_CLI, WAITING_LABEL, chatWorkRoot, runWithChatAgent } = require('./c
 const { buildAgyArgs, buildAgyInput, createAgyReader } = require('./antigravity-cli.cjs');
 const { runScreenWorkspaceTask } = require('./screen-workspace.cjs');
 const { runDesignWorkspaceTask } = require('./design-workspace.cjs');
+const { runSoundWorkspaceTask } = require('./sound-workspace.cjs');
 const { formatContractForPrompt } = require('./draft-prompts.cjs');
 const { runDraftWorkspaceTask } = require('./draft-workspace.cjs');
 const { MISSING_CHECKER_WARNING } = require('./token-values.cjs');
@@ -1588,6 +1589,26 @@ async function runAiCliTask({ cliId, task, workspaceDir, payload, onProgress = n
         // Ignore temp dir cleanup error
       }
     }
+  }
+
+  if (task === 'sounds') {
+    const startedAt = Date.now();
+    const outcome = await runSoundWorkspaceTask({
+      workspaceDir,
+      workRoot,
+      payload,
+      previewDesign: (project) => mockups().previewAuthoredDesign(project),
+      captureScreen: visualHelpers.captureScreen,
+      captureSpecimen: visualHelpers.captureSpecimenPng,
+      report: reportProgress,
+      isCanceled: () => Boolean(jobId && canceledJobIds.has(jobId)),
+      runAgent: ({ prompt, cwd, imagePaths: agentImages, stage }) => {
+        const label = `${chosen.label}가 ${stage === 'review' ? '소리를 다듬는 중...' : '부품의 소리를 만드는 중...'}`;
+        const onAgentProgress = (p) => reportProgress(`${label}${p?.detail ? ` (${p.detail})` : ''}`);
+        return spawnCliCommand(cliId, chosen.commandPath, prompt, workspaceDir, agentImages, 600000, null, onAgentProgress, jobId, cwd, stage);
+      },
+    });
+    return { ...outcome, task, cliId, durationMs: Date.now() - startedAt };
   }
 
   const isScreenTask = task === 'screen-mockup' || task === 'apply-feedback';

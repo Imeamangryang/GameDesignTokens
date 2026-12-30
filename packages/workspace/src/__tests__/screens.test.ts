@@ -44,6 +44,16 @@ describe('screen files', () => {
     expect(text('screens/inventory.html')).toBe(before);
   });
 
+  it('lets a screen call the sound function of the parts, which does nothing there', () => {
+    saveScreen(root, screen('inventory', { customJs: "gdtPlaySound('press');" }));
+    const page = text('screens/inventory.html');
+    const runtime = /<script id="gdt-runtime"[^>]*>([\s\S]*?)<\/script>/.exec(page)!;
+    const window: { gdtPlaySound?: (name: string) => void; addEventListener: () => void } = { addEventListener() {} };
+    new Function('window', 'document', runtime[1]!)(window, { currentScript: { getAttribute: () => '' }, addEventListener() {} });
+    expect(window.gdtPlaySound!('press')).toBeUndefined();
+    expect(page.indexOf('id="gdt-screen-js"')).toBeGreaterThan(runtime.index);
+  });
+
   it('carries the shared parts in the generated block, so a later edit to a part reaches the screen', () => {
     const withParts = (css: string) =>
       put('gdt.project.json', {

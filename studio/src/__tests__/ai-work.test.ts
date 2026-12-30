@@ -18,6 +18,7 @@ import {
 } from '../app/job-memory.js';
 import { rememberJobInputs, resumeAiWork } from '../app/job-resume.js';
 import { createAppState } from '../app/state.js';
+import { runSoundTask } from '../features/playground/part-sounds-run.js';
 import { getMakeProgress, getScreenMakeStatus } from '../features/screen-viewer/make-queue.js';
 import { loadWorkspaceState } from '../workspace-sync.js';
 
@@ -319,6 +320,72 @@ describe('after a reload', () => {
     // The page goes on to choosing screens by itself
     expect(page.state.stage).toBe(4);
     expect(page.state.screenPickerOpen).toBe(true);
+  });
+});
+
+describe('sounds of the parts', { timeout: 20000 }, () => {
+  const parts = { html: '<b></b>', css: 'b{}', js: 'old();' };
+  const sounds = { script: 'sound()', items: [{ name: 'press', description: '누를 때', assetId: 'press' }] };
+  const made = { ok: true, sounds, partsJs: "gdtPlaySound('press')", warnings: [] };
+
+  async function start() {
+    const page = await openPage();
+    page.state.project.authoredDesign = { tokens: {}, parts: { ...parts } };
+    page.state.pg.soundNote = '낮게';
+    page.context.recomputeAndPersist();
+    const running = runSoundTask(page.context);
+    await until(() => expect(store.jobs.size).toBe(1));
+    return { ...page, running };
+  }
+
+  it('are put on the project next to edits made during the run', async () => {
+    const { state, running, toasts } = await start();
+    expect(server.started()).toEqual(['sounds']);
+    expect([...server.jobs.values()][0]!.payload).toMatchObject({ note: '낮게', project: { authoredDesign: { parts } } });
+    const mine = { $type: 'number', $value: 0.5 } as never;
+    state.project.tokenOverrides = { 'opacity.disabled': mine };
+    server.finish(0, made);
+    await running;
+    expect(server.files.project.authoredDesign).toEqual({ tokens: {}, parts: { ...parts, js: made.partsJs }, sounds });
+    expect(server.files.project.tokenOverrides).toEqual({ 'opacity.disabled': mine });
+    expect([state.pg.soundNote, state.aiBusyLabel]).toEqual(['', null]);
+    expect(toasts.at(-1)).toContain('소리 1개를 만들었습니다');
+  });
+
+  it('do not put their script over parts that were replaced meanwhile', async () => {
+    const { state, running, toasts } = await start();
+    const other = { html: '<i></i>', css: 'i{}', js: 'other();' };
+    state.project.authoredDesign = { tokens: {}, parts: other };
+    server.finish(0, made);
+    await running;
+    expect(state.project.authoredDesign).toEqual({ tokens: {}, parts: other, sounds });
+    expect(toasts.at(-1)).toContain('부품에는 연결하지 않았습니다');
+  });
+
+  it('do not reach another project, and a failed run keeps the note', async () => {
+    const { state, running } = await start();
+    state.workspaceDir = 'C:/other';
+    server.finish(0, made);
+    await running;
+    expect(state.project.authoredDesign).toEqual({ tokens: {}, parts });
+    const again = runSoundTask({ ...(await openPage()).context, state } as StudioContext);
+    await until(() => expect(server.jobs.size).toBe(2));
+    server.finish(1, { ok: false, error: '응답 없음' });
+    await again;
+    expect([state.pg.soundNote, state.aiBusyLabel]).toEqual(['낮게', null]);
+  });
+
+  it('are applied after a reload', async () => {
+    await start();
+    const [record] = structuredClone([...store.jobs.values()]);
+    await cancelAiTask();
+    await until(() => expect(store.jobs.size).toBe(0));
+    store.jobs.set(record!.jobId, record!);
+    const page = await openPage();
+    server.finish(0, made);
+    await (await resumeAiWork(page.context, async () => {})).finished;
+    expect(page.state.project.authoredDesign).toMatchObject({ parts: { js: made.partsJs }, sounds });
+    expect([server.jobs.size, store.jobs.size, page.state.stage]).toEqual([1, 0, 3]);
   });
 });
 

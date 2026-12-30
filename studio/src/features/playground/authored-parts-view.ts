@@ -32,11 +32,11 @@ export function renderPartSourceSwitch(ds: ResolvedDesignSystem, pg: PlaygroundS
   return `<div class="lab-seg" role="group" aria-label="볼 부품">${option('authored', '시안 부품')}${option('builtin', '기본 부품')}</div>`;
 }
 
-/** 이 값이 같으면 iframe을 다시 열지 않고 토큰 변수만 보내면 된다 */
+/** 이 값이 같으면 iframe을 다시 열지 않고 토큰 변수만 보내면 된다. 소리는 페이지가 열릴 때 받는다 */
 export function authoredPartsSignature(ds: ResolvedDesignSystem): string {
   const parts = authoredParts(ds);
   return computeCustomScreenSourceSig({
-    id: (parts?.fontImports ?? []).join(' '),
+    id: JSON.stringify([parts?.fontImports, ds.spec.authoredDesign?.sounds?.items.map(({ name, assetId }) => [name, assetId])]),
     customHtml: parts?.html,
     customCss: `${parts?.css}${buildCompiledMotionClipsCss(ds)}`,
     customJs: parts?.js,
@@ -47,8 +47,8 @@ export function authoredPartsSignature(ds: ResolvedDesignSystem): string {
 const countPartRawValues = (ds: ResolvedDesignSystem, { html, css, js }: AuthoredParts) =>
   countRawValues(ds, 'parts', { html: html.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ''), css, js });
 
-/** 편집 중이면 편집 서랍, 아니면 부품이 읽는 토큰 목록 */
-export function renderAuthoredDockContent(ds: ResolvedDesignSystem, editingPath: string | null): string {
+/** 편집 중이면 편집 서랍, 아니면 소리와 부품이 읽는 토큰 목록 */
+export function renderAuthoredDockContent(ds: ResolvedDesignSystem, editingPath: string | null, soundsHtml = ''): string {
   if (editingPath) return renderSlideOverTokenDrawer(ds, editingPath);
   const parts = authoredParts(ds);
   const paths = parts ? listPartTokenPaths(ds, parts) : [];
@@ -61,6 +61,7 @@ export function renderAuthoredDockContent(ds: ResolvedDesignSystem, editingPath:
     </header>
     ${parts ? renderRawValuesLine(countPartRawValues(ds, parts)) : ''}
     <div class="lab-tok-body">
+      ${soundsHtml}
       ${groupTokensByRole(paths)
         .map(
           ([role, own]) => `
@@ -77,7 +78,8 @@ export function renderAuthoredDockContent(ds: ResolvedDesignSystem, editingPath:
 export function renderAuthoredPartsHtml(
   ds: ResolvedDesignSystem,
   editingPath: string | null,
-  barToolsHtml: string
+  barToolsHtml: string,
+  soundsHtml: string
 ): string {
   const parts = authoredParts(ds);
   if (!parts) return '';
@@ -95,12 +97,13 @@ export function renderAuthoredPartsHtml(
             class="authored-parts-frame"
             title="시안 부품"
             sandbox="allow-scripts"
+            allow="autoplay *"
             data-parts-sig="${escapeHtml(authoredPartsSignature(ds))}"
             srcdoc="${escapeHtml(buildAuthoredPartsDocument(ds, parts))}"
           ></iframe>
         </div>
         <div class="lab-token-dock" id="lab-token-dock" role="region" aria-label="적용 토큰">
-          ${renderAuthoredDockContent(ds, editingPath)}
+          ${renderAuthoredDockContent(ds, editingPath, soundsHtml)}
         </div>
       </div>
     </main>

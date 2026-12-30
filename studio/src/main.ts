@@ -16,6 +16,7 @@ import { mountFeedbackLayer, type FeedbackLayer } from './features/feedback/hand
 import { bindAssetLibrary } from './features/assets/handlers.js';
 import { followWorkspaceFolder, refreshMockupAssets } from './features/assets/mockup-assets.js';
 import { bindAuthoredParts } from './features/playground/authored-parts-frame.js';
+import { bindPartSounds } from './features/playground/part-sounds-handlers.js';
 import { labTokenPaths } from './features/playground/token-panel-view.js';
 import { createStudioRenderer } from './app/render.js';
 import { bindStudioEvents } from './app/events.js';
@@ -76,6 +77,7 @@ async function bootStudio(): Promise<void> {
   const render = createStudioRenderer(context);
   bindPlaygroundEvents(context);
   bindAuthoredParts(context);
+  bindPartSounds(context);
   bindConceptInteractions(context);
   bindScreenViewerInteractions(context);
   startStudioAnimation(context);
