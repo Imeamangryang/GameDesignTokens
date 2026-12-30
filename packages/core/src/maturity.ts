@@ -235,7 +235,7 @@ export function auditTokenMaturity(registry: GdtRegistry, spec: ProjectCompositi
       mode: usage.mode,
       boundTokenCount: usage.bindings.size,
       hasBehavior: Boolean(screen.behavior),
-      behaviorRuleCount: screen.behavior?.rules.length ?? 0,
+      behaviorRuleCount: screen.behavior?.rules?.length ?? 0,
       textNodes: usage.textNodes,
       textNodesWithPolicy: usage.textNodesWithPolicy,
       colorLiteralCount: usage.colorLiteralCount,

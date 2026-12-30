@@ -229,6 +229,16 @@ describe('Implementation guide', () => {
     expect(files['guide/screens/settings-screen.md']).toContain('행동 정보 없음');
     expect(files['guide/README.md']).toContain('⚠ 없음');
   });
+
+  it('still writes the guide and the audit when a contract has no rules', () => {
+    const { registry, spec } = setup(true);
+    // Written by an AI into the screen file, so the type does not guarantee it
+    delete (registry.screens['settings-screen']!.behavior as { rules?: unknown }).rules;
+    const files = generateImplementationGuide(registry, spec);
+    expect(files['guide/screens/settings-screen.md']).toContain('행동표가 비어 있습니다.');
+    expect(files['guide/README.md']).toContain('0줄');
+    expect(auditTokenMaturity(registry, spec).screens[0]?.behaviorRuleCount).toBe(0);
+  });
 });
 
 describe('Feedback defect class', () => {

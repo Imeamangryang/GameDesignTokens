@@ -182,7 +182,7 @@ function renderBehaviorSection(screen: ScreenSpec, nodes: ScreenNode[], lines: s
   }
 
   lines.push('### 행동표', '');
-  if (contract && contract.rules.length > 0) {
+  if (contract?.rules?.length) {
     lines.push('| 대상 | 입력 | 조건 | 결과 | 소리·알림 | 포커스 |', '|---|---|---|---|---|---|');
     for (const r of contract.rules) {
       const fb = [
@@ -366,7 +366,7 @@ function renderGuideReadme(
     lines.push('| 화면 | 층 | 행동 계약 |', '|---|---|---|');
     for (const id of flow.screens) {
       const s = registry.screens[id]!;
-      lines.push(`| [${s.name}](screens/${id}.md) \`${id}\` | \`${s.layer}\` | ${s.behavior ? `${s.behavior.rules.length}줄` : '⚠ 없음'} |`);
+      lines.push(`| [${s.name}](screens/${id}.md) \`${id}\` | \`${s.layer}\` | ${s.behavior ? `${s.behavior.rules?.length ?? 0}줄` : '⚠ 없음'} |`);
     }
     lines.push('');
     if (flow.edges.length > 0) {

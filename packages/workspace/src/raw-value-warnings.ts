@@ -38,7 +38,7 @@ export function withRawValueWarnings(
         message: `'${id}' 화면에 토큰을 쓰지 않은 값이 ${found.length}곳 있습니다.`,
         agentFixHint:
           `맞는 토큰이 있으면 var(--gdt-...)로 쓰고, 없으면 의미 있는 이름의 토큰을 추가하세요. ` +
-          `배경 그림과 연출은 HTML의 data-gdt-art나 CSS의 /* gdt-art */ … /* /gdt-art */로 표시하면 세지 않습니다. ` +
+          `배경 그림과 연출은 HTML의 data-gdt-art나 CSS·JS의 /* gdt-art */ … /* /gdt-art */로 표시하면 세지 않습니다. ` +
           `${found.length > EXAMPLES ? `처음 ${EXAMPLES}곳` : '위치'}: ${examples}`,
       },
     ];

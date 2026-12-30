@@ -107,6 +107,22 @@ describe('screen mockup workspace', () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
+  it('asks for the behavior contract the validator checks, and passes it on', async () => {
+    const behavior = {
+      checks: { hoverFocusSplit: true, valueCommit: 'notApplicable', disabledFocusable: false, focusRestore: 'invoker' },
+      rules: [{ id: 'buy', target: '구매', input: 'confirm', result: '구매한다' }],
+    };
+    const res = await run({
+      runAgent: async (call: AgentCall) => {
+        for (const key of ['rules', ...Object.keys(behavior.checks)]) expect(call.prompt).toContain(`"${key}"`);
+        write(call.cwd, '<button>구매</button>', { 'meta.json': JSON.stringify({ summary: '상점', behavior }) });
+        return { ok: true };
+      },
+    });
+    expect(res.parsed?.screen.behavior).toEqual(behavior);
+    expect.assertions(6);
+  });
+
   it('hands over the shared parts as they are, with pictures of them', async () => {
     const sharedParts = { html: '<b class="ink-btn">확인</b>', css: '.ink-btn{}', js: '', documentHtml: '<html>parts</html>' };
     const captured: Record<string, unknown>[] = [];

@@ -8,7 +8,7 @@
 const { readText } = require('./agent-folder.cjs');
 
 const SCENE_ART_NOTE =
-  'Scene art and effects may use values of their own: mark an element with data-gdt-art, or put the CSS between /* gdt-art */ and /* /gdt-art */.';
+  'Scene art and effects may use values of their own: mark an element with data-gdt-art, or put the CSS or JS, such as what paints a canvas, between /* gdt-art */ and /* /gdt-art */.';
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
