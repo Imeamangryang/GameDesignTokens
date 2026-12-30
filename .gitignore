@@ -28,3 +28,8 @@ coverage/
 /design-handoff/
 /gdt-workspace/
 /exports/
+
+# Personal AI agent instructions
+AGENTS.md
+CLAUDE.md
+.claude/

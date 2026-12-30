@@ -42,7 +42,7 @@ CI가 PR마다 같은 명령을 자동으로 실행합니다. `npm run sync:regi
 
 ## 4. AI 에이전트로 작업할 때
 
-[`AGENTS.md`](AGENTS.md)에 에이전트 작업 원칙이 있습니다. 에이전트가 계획을 먼저 제시하고 승인 후에 변경하도록 되어 있으니, 같은 흐름을 따라 주세요. 에이전트용 스킬 문서는 [`skills/game-design-tokens/SKILL.md`](skills/game-design-tokens/SKILL.md)입니다.
+에이전트용 스킬 문서는 [`skills/game-design-tokens/SKILL.md`](skills/game-design-tokens/SKILL.md)입니다.
 
 ## 5. 이슈와 질문
 
