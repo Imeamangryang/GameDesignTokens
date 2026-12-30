@@ -22,9 +22,10 @@ const tool=(name,description,properties={},required=[])=>
 
 export const flowTools=[
   tool('studio_flow',`Makes a game's UI together with the user: concept drafts → the user picks one → tokens and parts → the user chooses screens → screens as HTML mockups. Use it when the user asks for game UI or a game screen. It opens a page on the user's computer that shows the results; the user may click there or tell you. YOU do the design work: each reply may hand you work: a brief, pictures and a folder. Work on that folder with list_work_files, read_work_file and write_work_file, then call command "done" with the work id; the reply holds the next work. Several pieces handed out together do not depend on each other: do them at the same time or in turn, and name the piece in the "work" argument of the file tools.
+Before the first drafts of a project (get_draft_session shows whether it has any), tell the user briefly what the steps are and that they can give pictures, such as their own mockup or game screenshots, to guide the look. Ask once whether they have any, unless they gave some or want to start right away. Pictures have to be in the project folder, or the user adds them on the page, which "studio" opens.
 Commands and args:
 - drafts ["<the user's words, unaltered>"], optionally "--ref", "<picture inside the project folder>" for each reference
-- refine ["<the user's words>"], optionally "--base", "<draft number>": another round of drafts
+- refine ["<the user's words>"], optionally "--base", "<draft number>", and "--ref" as above to add pictures: another round of drafts
 - pick ["<draft number>"]: confirm the draft the user chose
 - screens ["<id>" or "<id>:<name>:<what it is for>", ..., "--make"]: add the screens the user wants and make them
 - make ["<id>", ...]; revise ["<id>", "<the user's words>"]; show ["<1-4>", "<screen id>"]: what the page shows

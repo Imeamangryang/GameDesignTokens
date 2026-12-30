@@ -18,7 +18,7 @@ import type { ConceptReferenceImage } from '@gdt/schema';
 import { runScreenTask } from '../features/screen-viewer/screen-run.js';
 import { makeScreens } from '../features/screen-viewer/make-queue.js';
 import { handleScreenClick } from '../features/screen-viewer/handlers.js';
-import { handleConceptClick } from '../features/taste/handlers.js';
+import { handleConceptClick, MAX_REFERENCES } from '../features/taste/handlers.js';
 import { analyzeReferenceImageFile } from '../features/taste/image-palette.js';
 import { ensureAiForConversation } from './ai-choice.js';
 import { getActiveCliInfo, getCliShortLabel } from './ai-client.js';
@@ -29,7 +29,7 @@ import type { StudioStage } from './state.js';
 
 export type AgentCommand = { id: string } & (
   | { action: 'drafts'; prompt?: string; references?: string[] }
-  | { action: 'refine'; note?: string; base?: string | number }
+  | { action: 'refine'; note?: string; base?: string | number; references?: string[] }
   | { action: 'pick'; draft: string | number }
   | { action: 'screens'; add?: Array<{ id: string; name?: string; summary?: string }>; make?: boolean }
   | { action: 'make'; screens?: string[] }
@@ -125,11 +125,30 @@ async function startDrafts(context: StudioContext, prompt: string, paths: string
   return `시안 만들기를 시작했습니다 (${workerName(context)}).${note}`;
 }
 
-function startRefine(context: StudioContext, note: string, base?: string | number): string {
+async function startRefine(
+  context: StudioContext,
+  note: string,
+  base: string | number | undefined,
+  paths: string[]
+): Promise<string> {
   const { state } = context;
+  const references = await Promise.all(paths.map(readReference));
+  // The user may have started something while the images were read
+  if (state.aiBusyLabel) throw new Refusal(`다른 작업이 진행 중입니다: ${state.aiBusyLabel}`);
   const baseId = base === undefined ? null : findDraftId(context, base);
   if (state.draftSession.drafts.length === 0) throw new Refusal('아직 시안이 없습니다. 먼저 시안을 만들어 주세요.');
-  if (baseId) state.draftSession.pinnedDraftIds = [baseId];
+  const session = state.draftSession;
+  const all = [...session.references];
+  for (const added of references) {
+    if (!all.some((r) => r.workspacePath === added.workspacePath)) all.push(added);
+  }
+  if (all.length > session.references.length && all.length > MAX_REFERENCES) {
+    throw new Refusal(
+      `참고 이미지는 최대 ${MAX_REFERENCES}장입니다. 이미 ${session.references.length}장이 있으니 페이지에서 뺄 것을 지워 주세요.`
+    );
+  }
+  if (baseId) session.pinnedDraftIds = [baseId];
+  session.references = all;
   state.draftFeedbackInput = note;
   goToStage(context, 1);
   press(context, { refineDrafts: '1' });
@@ -237,7 +256,7 @@ async function perform(context: StudioContext, command: AgentCommand): Promise<s
     case 'drafts':
       return startDrafts(context, command.prompt?.trim() ?? '', command.references ?? []);
     case 'refine':
-      return startRefine(context, command.note?.trim() ?? '', command.base);
+      return startRefine(context, command.note?.trim() ?? '', command.base, command.references ?? []);
     case 'pick':
       return startPick(context, command.draft);
     case 'screens':

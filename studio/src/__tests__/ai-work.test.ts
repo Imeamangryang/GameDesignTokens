@@ -22,6 +22,9 @@ import { runSoundTask } from '../features/playground/part-sounds-run.js';
 import { getMakeProgress, getScreenMakeStatus } from '../features/screen-viewer/make-queue.js';
 import { loadWorkspaceState } from '../workspace-sync.js';
 
+const { analyzeReferenceImageFile } = vi.hoisted(() => ({ analyzeReferenceImageFile: vi.fn() }));
+vi.mock('../features/taste/image-palette.js', () => ({ analyzeReferenceImageFile }));
+
 type Command = AgentCommand extends infer C ? (C extends unknown ? Omit<C, 'id'> : never) : never;
 
 const status = (over: Partial<AiStatusResponse> = {}): AiStatusResponse => ({
@@ -186,6 +189,32 @@ describe('commands of the conversation', () => {
     expect(await page.ask({ action: 'refine', note: '더 밝게', base: 2 })).toMatchObject({ ok: true });
     await until(() => expect(server.jobs.size).toBe(2));
     expect([...server.jobs.values()][1]!.payload).toMatchObject({ feedback: '더 밝게', round: 2, pinnedDrafts: [{ id: 'b' }] });
+  });
+
+  it('adds pictures to another round, once each and only when they can be read', async () => {
+    const page = await openPage();
+    const session = page.state.draftSession;
+    session.prompt = '우주 정거장 경영';
+    session.round = 1;
+    session.drafts = ['a', 'b'].map(draft);
+    const path = 'gdt-workspace/references/mine.png';
+    session.references = [{ id: 'r1', name: 'mine.png', workspacePath: path, intent: 'color' }];
+
+    expect(await page.ask({ action: 'refine', note: '이 느낌으로', references: ['other/x.png'] })).toMatchObject({ ok: false });
+    expect(session.references).toHaveLength(1);
+    expect(server.jobs.size).toBe(0);
+
+    analyzeReferenceImageFile.mockResolvedValue({ dataUrl: '', extractedHexes: [], extractedOklch: [], luminance: 0.5 });
+    const names = (count: number) => Array.from({ length: count }, (_, i) => `gdt-workspace/references/${i}.png`);
+    expect(await page.ask({ action: 'refine', note: '이 느낌으로', references: names(4) })).toMatchObject({ ok: false });
+    expect(session.references).toHaveLength(1);
+
+    const references = [path, 'gdt-workspace/references/new.png', 'gdt-workspace/references/new.png'];
+    expect(await page.ask({ action: 'refine', note: '이 느낌으로', references })).toMatchObject({ ok: true });
+    await until(() => expect(server.jobs.size).toBe(1));
+    const { payload } = [...server.jobs.values()][0]!;
+    expect(payload.feedback).toBe('이 느낌으로');
+    expect(payload.references.map((r: any) => [r.name, r.intent])).toEqual([['mine.png', 'color'], ['new.png', 'all']]);
   });
 
   it('names what exists when a screen or draft does not', async () => {

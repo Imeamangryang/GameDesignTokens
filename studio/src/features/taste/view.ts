@@ -601,6 +601,29 @@ function renderComposerCardHtml(opts: {
   `;
 }
 
+/** What the whole way looks like. Stays while the first drafts are made, when a tour would be in the way */
+function renderProcessHtml(isDrafting: boolean): string {
+  const steps = [
+    ['시안 고르기', '시안 4개를 비교해 고르고, 없으면 의견을 적어 다시 받습니다.'],
+    ['토큰과 부품', '고른 시안에서 색·글꼴·소리와 함께 쓰는 버튼 같은 부품을 만듭니다.'],
+    ['화면 만들기', '인벤토리, 상점처럼 필요한 화면을 고르면 하나씩 만듭니다.'],
+    ['보면서 고치기', '고칠 곳을 클릭해 메모하면 AI가 고칩니다.'],
+    ['구현 가이드', '개발에 넘길 화면별 구조와 동작을 정리합니다.'],
+  ];
+  return `
+    <section class="gdt-process" aria-label="만드는 순서">
+      <ol>
+        ${steps.map(([name, text]) => `<li><strong>${name}</strong><span>${text}</span></li>`).join('')}
+      </ol>
+      <p>${
+        isDrafting
+          ? '참고 이미지를 더 넣고 싶다면, 시안이 나온 뒤 이미지를 붙여 다시 받을 수 있습니다.'
+          : '직접 만든 시안이나 좋아하는 게임 스크린샷이 있으면 입력창에 붙여 주세요. 색감과 모양을 참고해 만듭니다.'
+      }</p>
+    </section>
+  `;
+}
+
 export function renderConceptStudioHtml(opts: {
   registry: GdtRegistry;
   project: ProjectCompositionSpec;
@@ -650,13 +673,16 @@ export function renderConceptStudioHtml(opts: {
   const activeDs = activeDraft ? composeDesignSystem(registry, draftToProjectSpec(project, activeDraft)) : null;
   const turnCount = (hasDrafts ? 1 : 0) + session.feedbackHistory.length;
 
+  // Other work, such as making a screen, can run while there are no drafts
+  const isDrafting = isBusy && Boolean(session.aiStatus?.pendingRequest);
+
   // 1. EMPTY STATE: Minimal centered hero chat landing (zero preset anchoring)
   if (!hasDrafts) {
     return `
       <main class="gdt-codex-shell is-landing">
         <div class="gdt-codex-landing-inner">
           <div class="gdt-codex-hero-head">
-            <h1>어떤 게임 UI를 만들고 싶으신가요?</h1>
+            <h1>${isDrafting ? '시안을 준비하고 있어요' : '어떤 게임 UI를 만들고 싶으신가요?'}</h1>
           </div>
 
           ${renderComposerCardHtml({
@@ -669,6 +695,8 @@ export function renderConceptStudioHtml(opts: {
             isBusy,
             isHero: true,
           })}
+
+          ${renderProcessHtml(isDrafting)}
 
           ${
             canSkipToTokens

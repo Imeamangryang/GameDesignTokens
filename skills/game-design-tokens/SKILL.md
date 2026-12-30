@@ -16,21 +16,35 @@ node packages/cli/dist/gdt.mjs --workspace "<project folder>" <command>
 
 It needs Node 20 or newer, and no install or API key. The script path is relative to the folder of this file in a downloaded skill, or to the repository root in a source checkout. Use an absolute project folder; it may be empty. Speak to the user in their language and in plain words, without command names.
 
+## Welcome and briefing
+
+The user may be here for the first time and know neither what comes next nor what they can give you. Tell them in the chat, in your own words and briefly.
+
+**Before the first drafts of a project** (it has no `gdt-workspace/draft-session.json` yet), the user should know:
+
+- the way ahead: four drafts to choose from, or another round if none fits; then the colours, fonts, sounds and shared parts from the chosen draft; then the screens they choose, made one by one; then changes by clicking a spot on a screen and leaving a note; at the end an implementation guide for developers
+- that they can give pictures, such as a mockup of their own or screenshots of games they like, and say what to take from each. Pictures guide the look; they are not copied exactly
+- that every step can be done on the page or by telling you
+
+Then ask once whether they have pictures to use, and wait for the answer. Skip the question when they already gave pictures or want to start right away, and never ask it again in the same project.
+
+**When a step starts or ends**, say what is being made now, what they will see when it is done, and what they can do then. While drafts are to be chosen, that includes adding pictures for another round.
+
 ## The flow
 
 | | Who | What happens |
 |---|---|---|
 | 1 | You | `gdt drafts "<the user's words>"` opens the page and prints the first work |
 | | You | Do the printed work in the folder it names, then `gdt done`. Repeat while it prints work: the style of the references, then four drafts, then a correction of each |
-| 2 | User | Picks a draft on the page, or tells you: `gdt pick 2`. For another round: `gdt refine "<their words>"` |
+| 2 | User | Picks a draft on the page, or tells you: `gdt pick 2`. For another round: `gdt refine "<their words>"`, with `--base <number>` to build on one draft |
 | | You | Make the tokens and parts, handed to you the same way |
 | 3 | User | Chooses screens on the page, which opens the list of screens by itself when the parts are done, or tells you: `gdt screens <id> <id> --make`. A screen of their own: `"<id>:<name>:<what it is for>"`, with a lowercase ASCII id |
 | 4 | You | Make the screens as they are handed to you, one by one |
 | | User | Looks at them on the page and asks for changes there, or tells you: `gdt revise <id> "<their words>"` |
 
 - **Pass on the user's words unaltered.** Do not summarise, translate or add to them. Do not design ahead of the work: each piece comes with its full material and file formats.
-- **Reference images** the user gives you go along with the request, one `--ref` for each file: `gdt drafts "<words>" --ref <file> --ref <file>`. `gdt` copies them into the project folder.
-- **Ask first only when you do not know what game it is.** Anything else the user can settle by looking at drafts.
+- **Reference images** the user gives you go along with the request, one `--ref` for each file: `gdt drafts "<words>" --ref <file> --ref <file>`. `gdt` copies them into the project folder. `gdt refine` takes `--ref` too, and adds the files to those given before, up to four in all.
+- **Apart from the question about pictures, ask first only when you do not know what game it is.** Anything else the user can settle by looking at drafts.
 - **Choices belong to the user.** Do not pick a draft or add screens on their behalf unless they told you to decide.
 
 ### `gdt next` and `gdt done`
@@ -42,7 +56,7 @@ Every command above ends by waiting for the next piece of work and printing it: 
 - Only you report work, not your subagents: `gdt done <id> <id> ...` takes all the finished ones at once. Pieces you leave out are printed again.
 
 - `gdt done <id>` reports the work as finished, then waits for the next. If you could not do it, `gdt done <id> --error "<reason>"`. The output has the exact command to run.
-- When a step is complete, the output says what the user can now see. Tell the user that in a sentence, then run `gdt next`. **Clicks on the page reach you only while you are listening**, so keep running it for as long as the user is working on the page.
+- When a step is complete, the output says what the user can now see. Tell the user that and what they can do next, then run `gdt next`. **Clicks on the page reach you only while you are listening**, so keep running it for as long as the user is working on the page.
 - "Nothing yet" is not an error. Run `gdt next` again.
 - **If your shell calls have a time limit**, use a shorter wait, such as `gdt next --wait 90`, and run it again each time. If a call is cut off, run `gdt next`: unfinished work is handed out again.
 - The same job may come back with pictures of your result, so that you can improve it. That is one more piece of work.
@@ -50,7 +64,7 @@ Every command above ends by waiting for the next piece of work and printing it: 
 
 ### With MCP tools instead of a shell
 
-When you cannot run commands or reach the user's files, the MCP server does the same: `node packages/mcp/dist/portable.mjs --workspace "<project folder>"`, set up in the chat app by the user. The tool `studio_flow` takes the commands above, such as `{"command": "pick", "args": ["2"]}`, and hands you the work with its pictures. Work on the folder with `list_work_files`, `read_work_file` and `write_work_file`, then call `done`. While you have several pieces, name the piece in the `work` argument of these file tools. A call waits about 40 seconds; "nothing yet" means call `next` again. References have to be in the project folder already, or the user adds them on the page.
+When you cannot run commands or reach the user's files, the MCP server does the same: `node packages/mcp/dist/portable.mjs --workspace "<project folder>"`, set up in the chat app by the user. The tool `studio_flow` takes the commands above, such as `{"command": "pick", "args": ["2"]}`, and hands you the work with its pictures. Work on the folder with `list_work_files`, `read_work_file` and `write_work_file`, then call `done`. While you have several pieces, name the piece in the `work` argument of these file tools. A call waits about 40 seconds; "nothing yet" means call `next` again. References have to be in the project folder already, or the user adds them on the page: open it with `studio` before the first drafts when they have pictures.
 
 ### When the page does not open
 

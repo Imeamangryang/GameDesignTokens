@@ -9,7 +9,7 @@ import {runStudioCommand,studioCommands} from './studio-command.mjs';
 const usage=`
 만드는 순서 (시안 → 토큰과 부품 → 화면 고르기 → 화면 목업)
   gdt drafts "<게임 설명>"          시안 요청. 작업 페이지가 없으면 엽니다. 참고 이미지는 --ref <파일>
-  gdt refine "<의견>"               의견을 반영한 다음 시안. 기준 시안은 --base <번호>
+  gdt refine "<의견>"               의견을 반영한 다음 시안. 기준 시안은 --base <번호>, 더할 이미지는 --ref <파일>
   gdt pick <번호>                  시안 확정. 토큰과 부품 만들기 시작
   gdt screens <id> ... --make      필요한 화면을 더하고 하나씩 만들기. 새 화면은 "<id>:<이름>:<설명>"
   gdt make <id> ...                계획한 화면 만들기

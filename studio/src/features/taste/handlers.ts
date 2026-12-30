@@ -328,14 +328,16 @@ async function materializeSelection(context: StudioContext): Promise<void> {
   showToast('선택한 시안으로 토큰과 부품을 만들었습니다.');
 }
 
+export const MAX_REFERENCES = 4;
+
 async function addReferenceFiles(context: StudioContext, files: FileList | File[]): Promise<void> {
   const { state, render, showToast } = context;
   const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
   if (!list.length) return;
 
-  const remaining = Math.max(0, 4 - state.draftSession.references.length);
+  const remaining = Math.max(0, MAX_REFERENCES - state.draftSession.references.length);
   if (remaining === 0) {
-    showToast('레퍼런스 이미지는 최대 4장까지 추가할 수 있습니다.');
+    showToast(`레퍼런스 이미지는 최대 ${MAX_REFERENCES}장까지 추가할 수 있습니다.`);
     return;
   }
 

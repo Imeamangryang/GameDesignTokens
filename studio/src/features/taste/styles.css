@@ -1437,7 +1437,7 @@
 
 .gdt-codex-shell.is-landing {
   overflow-y: auto;
-  justify-content: center;
+  justify-content: safe center;
   align-items: center;
   padding: 36px 24px 48px;
 }
@@ -1589,6 +1589,45 @@
 
 .gdt-link-btn:hover {
   background: var(--st-accent-soft);
+}
+
+.gdt-process ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: process;
+}
+
+.gdt-process li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--st-ink-sub);
+  word-break: keep-all;
+  counter-increment: process;
+}
+
+.gdt-process strong {
+  font-size: 13px;
+  color: var(--st-ink);
+}
+
+.gdt-process strong::before {
+  content: counter(process) '. ';
+}
+
+.gdt-process p {
+  margin: 18px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
+  color: var(--st-ink-sub);
+  word-break: keep-all;
 }
 
 .gdt-codex-skip-row {

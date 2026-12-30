@@ -89,7 +89,9 @@ export interface AppState {
   // Navigation & Spotlight Coachmark Tour
   stage: StudioStage;
   hasCompletedTasteOnce: boolean;
-  seenStages: Partial<Record<StudioStage, boolean>>;
+  seenTours: SeenTours;
+  /** The tour on screen, so that its step does not carry over to another one */
+  coachmarkTour: TourId | null;
   coachmarkStep: number;
   coachmarkForcedOpen: boolean;
 
@@ -151,16 +153,21 @@ export interface AppState {
   toastText: string | null;
 }
 
-const SEEN_STAGES_KEY = 'gdt.studio.seenTours.v2';
+/** One for each situation the user meets, not for each stage: a stage looks different before and after its work */
+const TOUR_IDS = ['concept', 'drafts', 'tokens', 'parts', 'screen-picker', 'screen-pending', 'screen-made'] as const;
+export type TourId = (typeof TOUR_IDS)[number];
+export type SeenTours = Partial<Record<TourId, boolean>>;
 
-export function loadSeenStages(): Partial<Record<StudioStage, boolean>> {
+const SEEN_TOURS_KEY = 'gdt.studio.seenTours.v3';
+
+export function loadSeenTours(): SeenTours {
   try {
-    const raw = window.localStorage.getItem(SEEN_STAGES_KEY);
+    const raw = window.localStorage.getItem(SEEN_TOURS_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const out: Partial<Record<StudioStage, boolean>> = {};
-    for (const s of [1, 2, 3, 4] as const) {
-      if (parsed[String(s)] === true) out[s] = true;
+    const out: SeenTours = {};
+    for (const id of TOUR_IDS) {
+      if (parsed[id] === true) out[id] = true;
     }
     return out;
   } catch {
@@ -168,9 +175,9 @@ export function loadSeenStages(): Partial<Record<StudioStage, boolean>> {
   }
 }
 
-export function saveSeenStages(seen: Partial<Record<StudioStage, boolean>>): void {
+export function saveSeenTours(seen: SeenTours): void {
   try {
-    window.localStorage.setItem(SEEN_STAGES_KEY, JSON.stringify(seen));
+    window.localStorage.setItem(SEEN_TOURS_KEY, JSON.stringify(seen));
   } catch {
     // Ignore storage error
   }
@@ -206,7 +213,8 @@ export function createAppState(loaded: Awaited<ReturnType<typeof loadWorkspaceSt
 
     stage: loaded.shouldShowOnboarding ? 1 : 2,
     hasCompletedTasteOnce: !loaded.shouldShowOnboarding || loaded.hasExistingProject,
-    seenStages: loadSeenStages(),
+    seenTours: loadSeenTours(),
+    coachmarkTour: null,
     coachmarkStep: 0,
     coachmarkForcedOpen: false,
 

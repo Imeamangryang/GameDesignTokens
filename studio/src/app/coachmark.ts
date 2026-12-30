@@ -1,12 +1,12 @@
 /**
- * @gdt/studio — Forced Per-Stage Spotlight Coachmark Onboarding
- * Highlights each real UI area step-by-step on first entry into Stages 01–04.
+ * @gdt/studio — Forced Spotlight Coachmark Onboarding
+ * Highlights each real UI area step-by-step the first time the user meets a situation of Stages 01–04.
  */
 
 import { icon } from '../icons.js';
 import { escapeHtml } from '../shared/html.js';
 import type { StudioContext } from './context.js';
-import { saveSeenStages, type AppState, type StudioStage } from './state.js';
+import { saveSeenTours, type AppState, type StudioStage, type TourId } from './state.js';
 
 export interface CoachmarkStepSpec {
   id: string;
@@ -30,10 +30,18 @@ const STAGE_BADGE_LABELS: Record<StudioStage, string> = {
 
 const COACHMARK_ROOT_ID = 'gdt-coachmark-root';
 
-function getCandidateStepsForStage(state: AppState, root: HTMLElement): CoachmarkStepSpec[] {
-  if (state.stage === 1) {
-    const hasDrafts = state.draftSession.drafts.length > 0;
-    if (!hasDrafts) {
+/** Which tour fits what is on the page now */
+export function getCurrentTour(state: AppState, root: Pick<HTMLElement, 'querySelector'>): TourId {
+  if (state.stage === 1) return state.draftSession.drafts.length > 0 ? 'drafts' : 'concept';
+  if (state.stage === 2) return 'tokens';
+  if (state.stage === 3) return 'parts';
+  if (root.querySelector('.gdt-sp-main')) return 'screen-picker';
+  return root.querySelector('.gdt-blank-guide') ? 'screen-pending' : 'screen-made';
+}
+
+function getTourSteps(tour: TourId): CoachmarkStepSpec[] {
+  if (tour === 'concept' || tour === 'drafts') {
+    if (tour === 'concept') {
       return [
         {
           id: 's1-input',
@@ -46,8 +54,8 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
         {
           id: 's1-attach',
           selector: '.gdt-composer-attach-btn',
-          title: '레퍼런스 이미지 첨부',
-          body: '참고 스크린샷을 선택하거나 Ctrl+V로 붙여넣으면 색감·형태·서체 특징을 시안에 반영합니다.',
+          title: '시안 · 참고 이미지 첨부',
+          body: '직접 만든 시안이나 좋아하는 게임 스크린샷을 선택하거나 Ctrl+V로 붙여넣으면 색감·형태·서체 특징을 참고해 만듭니다.',
           padding: 6,
           preferPlacement: 'top',
         },
@@ -87,6 +95,14 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
         preferPlacement: 'top',
       },
       {
+        id: 's1-more-images',
+        selector: '.gdt-composer-attach-btn',
+        title: '이미지를 붙여 다시 받기',
+        body: '원하는 느낌과 다르면 직접 만든 시안이나 게임 스크린샷을 붙이고, 무엇을 참고할지 적어 다음 시안을 받으세요.',
+        padding: 6,
+        preferPlacement: 'top',
+      },
+      {
         id: 's1-next',
         selector: '[data-confirm-draft]',
         title: '시안 확정',
@@ -97,7 +113,7 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
     ];
   }
 
-  if (state.stage === 2) {
+  if (tour === 'tokens') {
     return [
       {
         id: 's2-pills',
@@ -126,7 +142,7 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
     ];
   }
 
-  if (state.stage === 3) {
+  if (tour === 'parts') {
     return [
       {
         id: 's3-pills',
@@ -156,7 +172,7 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
   }
 
   // Stage 04: UI 목업 (picker / pending / authored)
-  if (root.querySelector('.gdt-sp-main')) {
+  if (tour === 'screen-picker') {
     return [
       {
         id: 's4-card',
@@ -193,7 +209,7 @@ function getCandidateStepsForStage(state: AppState, root: HTMLElement): Coachmar
     ];
   }
 
-  if (root.querySelector('.gdt-blank-guide')) {
+  if (tour === 'screen-pending') {
     return [
       {
         id: 's4p-sidebar',
@@ -255,8 +271,8 @@ function isElementVisible(el: HTMLElement): boolean {
   return rect.width > 0 && rect.height > 0;
 }
 
-function resolveVisibleSteps(state: AppState, root: HTMLElement): ResolvedCoachmarkStep[] {
-  const candidates = getCandidateStepsForStage(state, root);
+function resolveVisibleSteps(tour: TourId, root: HTMLElement): ResolvedCoachmarkStep[] {
+  const candidates = getTourSteps(tour);
   const resolved: ResolvedCoachmarkStep[] = [];
   for (const step of candidates) {
     const el =
@@ -269,11 +285,11 @@ function resolveVisibleSteps(state: AppState, root: HTMLElement): ResolvedCoachm
   return resolved;
 }
 
-export function isCoachmarkActive(state: AppState): boolean {
+function isCoachmarkActive(state: AppState, tour: TourId): boolean {
   if (state.aiModalOpen || state.exportModalOpen || Boolean(state.aiBusyLabel)) {
     return false;
   }
-  return state.coachmarkForcedOpen || !state.seenStages[state.stage];
+  return state.coachmarkForcedOpen || !state.seenTours[tour];
 }
 
 function ensureCoachmarkContainer(): HTMLElement {
@@ -357,12 +373,17 @@ function computeCardPosition(
 }
 
 export function syncCoachmarkOverlay(root: HTMLElement, state: AppState): void {
-  if (!isCoachmarkActive(state)) {
+  const tour = getCurrentTour(state, root);
+  if (!isCoachmarkActive(state, tour)) {
     hideCoachmark(root);
     return;
   }
 
-  const steps = resolveVisibleSteps(state, root);
+  if (state.coachmarkTour !== tour) {
+    state.coachmarkTour = tour;
+    state.coachmarkStep = 0;
+  }
+  const steps = resolveVisibleSteps(tour, root);
   if (steps.length === 0) {
     hideCoachmark(root);
     return;
@@ -472,10 +493,10 @@ export function bindCoachmarkController(context: StudioContext): void {
   const { root, state, playSfx } = context;
   const container = ensureCoachmarkContainer();
 
-  function finishCurrentStageTour(): void {
+  function finishCurrentTour(): void {
     const wasReopened = state.coachmarkForcedOpen;
-    state.seenStages = { ...state.seenStages, [state.stage]: true };
-    saveSeenStages(state.seenStages);
+    state.seenTours = { ...state.seenTours, [getCurrentTour(state, root)]: true };
+    saveSeenTours(state.seenTours);
     state.coachmarkForcedOpen = false;
     state.coachmarkStep = 0;
     playSfx('ui.press');
@@ -510,14 +531,12 @@ export function bindCoachmarkController(context: StudioContext): void {
     }
 
     if (btn.dataset.cmFinish) {
-      finishCurrentStageTour();
+      finishCurrentTour();
     }
   });
 
   window.addEventListener('resize', () => {
-    if (isCoachmarkActive(state)) {
-      syncCoachmarkOverlay(root, state);
-    }
+    syncCoachmarkOverlay(root, state);
   });
 
   window.addEventListener('keydown', (ev) => {

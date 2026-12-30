@@ -142,6 +142,15 @@ export async function verifyFlow({cli,mcp,root,profile}) {
     assert.deepEqual(session.drafts.map(d=>d.title),['A','B','C','D'].map(letter=>letter+'. 시험 시안'));
     for (const draft of session.drafts) assert.ok(draft.previewCss.includes(CORRECTED),draft.title);
 
+    const added=join(root,'더할 화면.png');
+    writeFileSync(added,makePng(320,200));
+    const [again]=await step(['refine','이 그림도 참고','--ref',added]);
+    assert.equal(again[0].images.length,2);
+    const refined=json('gdt-workspace/draft-session.json');
+    assert.equal(refined.round,2);
+    assert.equal(refined.references.length,2);
+    session.drafts=refined.drafts;
+
     await step(['pick',String(DRAFT_COUNT)]);
     const {authoredDesign}=json('gdt.project.json');
     assert.equal(authoredDesign.draftId,session.drafts[DRAFT_COUNT-1].id);

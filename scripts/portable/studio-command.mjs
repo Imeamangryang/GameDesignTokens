@@ -93,16 +93,21 @@ function addReference(root,path,{imagesOnly}) {
   return relative(root,target).split(sep).join('/');
 }
 
+const addReferences=(given,root,io)=>{
+  const references=(given.ref??[]).map(path=>addReference(root,path,io));
+  return references.length?{references}:{};
+};
+
 /** command -> what the page is asked to do */
 const requests={
   drafts(rest,given,root,io) {
     const prompt=required(rest,'drafts "<게임 설명>" [--ref <이미지 파일>]');
-    const references=(given.ref??[]).map(path=>addReference(root,path,io));
-    return {prompt,...(references.length?{references}:{})};
+    return {prompt,...addReferences(given,root,io)};
   },
-  refine:(rest,given)=>({
-    note:required(rest,'refine "<의견>" [--base <시안 번호>]'),
-    ...(given.base?{base:draftRef(given.base.at(-1))}:{})
+  refine:(rest,given,root,io)=>({
+    note:required(rest,'refine "<의견>" [--base <시안 번호>] [--ref <이미지 파일>]'),
+    ...(given.base?{base:draftRef(given.base.at(-1))}:{}),
+    ...addReferences(given,root,io)
   }),
   pick:rest=>({draft:draftRef(required(rest,'pick <시안 번호>'))}),
   screens(rest,given) {
@@ -126,7 +131,7 @@ const requests={
     return {stage:Number(stage),...(screen?{screen}:{})};
   }
 };
-const requestOptions={drafts:['--ref'],refine:['--base']};
+const requestOptions={drafts:['--ref'],refine:['--base','--ref']};
 
 export const studioCommands=new Set(['studio','next','done',...Object.keys(requests)]);
 
