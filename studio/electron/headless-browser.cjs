@@ -37,6 +37,9 @@ const FLAGS = [
   '--disable-sync',
   '--force-device-scale-factor=1',
   '--mute-audio',
+  // Without a GPU, Chrome on Linux gives a page no WebGL unless its software renderer is allowed, and shaders stay blank.
+  // 'Unsafe' is for pages of strangers; these come from the project and pass the request gate
+  '--enable-unsafe-swiftshader',
   // Every request goes through the gate, loopback addresses and WebRTC included. Chrome reads the policy only from this
   // switch; the one named --force-webrtc-ip-handling-policy does nothing here
   '--proxy-bypass-list=<-loopback>',
