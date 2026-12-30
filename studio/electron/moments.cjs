@@ -189,6 +189,8 @@ async function playMoment(steps, page, { signal, savePicture, report }) {
     async picture(target) {
       // Scrolling would move the page away from under the pointer
       const area = target === true ? { x: 0, y: 0, ...size } : await find(target, pointer === OUTSIDE);
+      // find waits for this itself. A canvas shows nothing until its first frame is drawn
+      if (target === true) await frame.executeJavaScript(NEXT_DRAWN);
       if (area.cut) report(`the picture of ${target} shows only the part of it inside the ${size.width}x${size.height} view`);
       const from = Math.round(performance.now() - last.at);
       const { x, y, width, height } = area;

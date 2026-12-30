@@ -86,7 +86,7 @@ describe('moments.json', () => {
     const { problems } = await takeMoments([{ name: 'first', steps }, { name: 'second', steps }], {
       openPage: () => {
         if ((opened += 1) === 1) throw new Error('no window');
-        const page = { contents: { capturePage: async () => image }, frame: {}, size: { width: 9, height: 9 }, loadedAt: 0 };
+        const page = { contents: { capturePage: async () => image }, frame: { executeJavaScript: async () => true }, size: { width: 9, height: 9 }, loadedAt: 0 };
         return { ready: Promise.resolve(page), close: () => {} };
       },
       savePicture: (png: unknown) => saved.push(png),
@@ -111,6 +111,27 @@ describe('moments.json', () => {
       savePicture: (png: unknown) => saved.push(png),
     });
     expect({ problems, withoutInput, saved }).toEqual({ problems: [], withoutInput: ['hover'], saved: [] });
+  });
+
+  it.each([['the whole view', true], ['one element', '.a']])('waits for a drawn frame before a picture of %s', async (_what, target) => {
+    const calls: string[] = [];
+    const executeJavaScript = async (code: string) => {
+      if (code.includes('requestAnimationFrame')) calls.push('drawn');
+      return { x: 0, y: 0, width: 9, height: 9 };
+    };
+    const image = { isEmpty: () => false, resize: () => image, toPNG: () => 'png' };
+    const capturePage = async () => {
+      calls.push('picture');
+      return image;
+    };
+    const { problems } = await takeMoments([{ name: 'still', steps: [{ picture: target }] }], {
+      openPage: () => ({
+        ready: Promise.resolve({ contents: { capturePage }, input: null, frame: { executeJavaScript }, size: { width: 9, height: 9 }, loadedAt: 0 }),
+        close: () => {},
+      }),
+      savePicture: () => {},
+    });
+    expect({ problems, calls }).toEqual({ problems: [], calls: ['drawn', 'picture'] });
   });
 });
 
