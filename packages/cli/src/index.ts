@@ -1,7 +1,7 @@
 /**
  * @gdt/cli — Headless Agent-First & Developer CLI Engine (100% Usable Without GUI)
  * The page, the drafts-to-screens flow and file commands are added by scripts/portable/cli.mjs.
- * Supports: list, recommend, compose, tweak, set-token, screen, add-compound, add-screen, add-recipe,
+ * Supports: list, tweak, set-token, screen, add-compound, add-screen, add-recipe,
  *           scaffold, validate, audit, feedback, context, export, handoff
  */
 
@@ -14,14 +14,13 @@ import {
   formatMaturityReport,
   buildScreenFlowGraph,
   composeDesignSystem,
-  createDefaultComposition,
   createEmptyFeedbackDoc,
+  createTasteComposition,
   formatFeedbackForAgent,
   getPendingScreens,
   getProjectPlannedScreens,
   mergeRegistryOverlay,
   normalizeScreenCategory,
-  recommendFromPrompt,
   resetTokenOverrides,
   setFeedbackStatus,
   setScreenPlan,
@@ -41,9 +40,7 @@ import {
 import type {
   CompoundComponentDef,
   FeedbackDocument,
-  FormFactorId,
   GdtRegistry,
-  LocaleScriptId,
   ProjectCompositionSpec,
   ScreenSpec,
   SituationRecipe,
@@ -115,7 +112,7 @@ export function loadOrCreateProject(cwd: string): ProjectCompositionSpec {
   if (existsSync(file)) {
     return JSON.parse(readFileSync(file, 'utf8')) as ProjectCompositionSpec;
   }
-  return createDefaultComposition('graphite', 'action-rpg', 'GameUIProject');
+  return createTasteComposition('GameUIProject');
 }
 
 /** Saves the project and brings the token block of every screen file up to date with it. */
@@ -168,10 +165,8 @@ export async function runCli(argv: string[], opts: CliRunOptions = {}): Promise<
     out(`Game Design Tokens CLI (gdt) — Agent-First & Dual-Surface Game UI Toolkit
 
 Usage: gdt [--workspace <directory>] <command>
-  gdt list [themes|blueprints|axes|recipes|screens|compounds|sounds|tokens] [--json]
-  gdt recommend "<natural language game prompt>" [--apply] [--json]
-  gdt compose [--theme <id>] [--blueprint <id>] [--name <project>] [--ergonomics <id>] [--script <id>]
-  gdt tweak [--sharpness <0..1>] [--ornament <0..1>] [--weight <0..1>] [--juice <0..1>] [--warmth <0..1>] [--palette <id>] [--frame <id>] [--audio <id>]
+  gdt list [recipes|screens|screen-catalog|compounds|sounds|tokens] [--json]
+  gdt tweak [--sharpness <0..1>] [--ornament <0..1>] [--weight <0..1>] [--juice <0..1>] [--warmth <0..1>]
   gdt set-token <tokenPath> '<jsonOrPrimitiveValue>' | gdt set-token --reset <tokenPath>
   gdt screen <id> [--json]               Edit screens/<id>.html directly. Starts the file of a planned screen, checks an existing one
   gdt add-compound <jsonFile> [--json]
@@ -188,29 +183,10 @@ Usage: gdt [--workspace <directory>] <command>
   }
 
   if (cmd === 'list') {
-    const kind = positional[1] ?? 'themes';
+    const kind = positional[1] ?? 'recipes';
     const spec = loadOrCreateProject(cwd);
     const ds = kind === 'tokens' ? composeDesignSystem(registry, spec) : null;
     const map: Record<string, unknown> = {
-      themes: Object.values(registry.themes).map((t) => ({
-        id: t.id,
-        code: t.code,
-        name: t.name,
-        tagline: t.tagline,
-        genreFit: t.genreFit,
-      })),
-      blueprints: Object.values(registry.blueprints).map((b) => ({
-        id: b.id,
-        name: b.name,
-        ergonomics: b.recommendedErgonomics,
-        screens: b.recommendedScreens,
-      })),
-      axes: Object.values(registry.axes).map((a) => ({
-        id: a.id,
-        axis: a.axis,
-        name: a.name,
-        summary: a.summary,
-      })),
       recipes: Object.values(registry.recipes).map((r) => ({
         id: r.id,
         domain: r.domain,
@@ -264,7 +240,11 @@ Usage: gdt [--workspace <directory>] <command>
         : [],
     };
 
-    const items = (map[kind] ?? map.themes) as Array<Record<string, unknown>>;
+    if (!Object.hasOwn(map, kind)) {
+      err(`list에 없는 종류입니다: ${kind} (가능: ${Object.keys(map).join(', ')})`);
+      return 1;
+    }
+    const items = map[kind] as Array<Record<string, unknown>>;
     if (asJson) {
       out(JSON.stringify({ kind, count: items.length, items }, null, 2));
     } else {
@@ -276,56 +256,8 @@ Usage: gdt [--workspace <directory>] <command>
     return 0;
   }
 
-  if (cmd === 'recommend') {
-    const prompt = positional.slice(1).join(' ').trim() || String(flags.prompt ?? 'dark action rpg');
-    const recs = recommendFromPrompt(registry, prompt);
-    const top = recs[0]!;
-    if (flags.apply) {
-      const savedPath = saveProject(cwd, top.suggestedSpec, err);
-      if (!asJson) out(`[gdt] Applied top recommendation to ${savedPath}`);
-    }
-    if (asJson) {
-      out(JSON.stringify(recs.slice(0, 3), null, 2));
-    } else {
-      out(`[gdt] Top Style Recommendations for "${prompt}":`);
-      for (const r of recs.slice(0, 3)) {
-        out(`  • [${r.score}%] Theme: ${r.theme.id} (${r.theme.name}) × Blueprint: ${r.blueprint.id}`);
-        for (const why of r.rationale) out(`      ${why}`);
-      }
-    }
-    return 0;
-  }
-
-  if (cmd === 'compose') {
-    const themeId = typeof flags.theme === 'string' ? flags.theme : 'graphite';
-    const bpId = typeof flags.blueprint === 'string' ? flags.blueprint : 'action-rpg';
-    const name = typeof flags.name === 'string' ? flags.name : 'GameUIProject';
-    const spec = createDefaultComposition(themeId, bpId, name);
-    if (typeof flags.ergonomics === 'string') {
-      spec.ergonomicsProfile = flags.ergonomics as FormFactorId;
-    }
-    if (typeof flags.script === 'string') {
-      spec.localeScript = flags.script as LocaleScriptId;
-    }
-    const path = saveProject(cwd, spec, err);
-    const ds = composeDesignSystem(registry, spec);
-    if (asJson) {
-      out(JSON.stringify({ savedTo: path, spec, harmonyWarnings: ds.harmonyWarnings }, null, 2));
-    } else {
-      out(`[gdt] Composed '${spec.projectName}' (${spec.baseTheme} × ${spec.blueprintId}) -> ${path}`);
-      if (ds.harmonyWarnings.length > 0) {
-        for (const w of ds.harmonyWarnings) out(`  ⚠ ${w.reason}`);
-      }
-    }
-    return 0;
-  }
-
   if (cmd === 'tweak') {
     const spec = loadOrCreateProject(cwd);
-    if ((spec.taste || !spec.axes) && ['palette', 'frame', 'typography', 'motion', 'audio'].some((key) => key in flags)) {
-      err('이 프로젝트는 taste 방식입니다. 축 프리셋 대신 시안을 선택하거나 set-token을 사용하세요.');
-      return 1;
-    }
     const macroMap: Array<[string, keyof ProjectCompositionSpec['vibeMacros']]> = [
       ['sharpness', 'sharpness'],
       ['ornament', 'ornamentDensity'],
@@ -333,26 +265,20 @@ Usage: gdt [--workspace <directory>] <command>
       ['juice', 'juiceIntensity'],
       ['warmth', 'audioWarmth'],
     ];
+    const known = new Set(['json', 'workspace', ...macroMap.map(([flagName]) => flagName)]);
+    const unknown = Object.keys(flags).filter((name) => !known.has(name));
+    if (unknown.length > 0) {
+      err(`tweak에 없는 옵션입니다: ${unknown.map((name) => `--${name}`).join(', ')}`);
+      return 1;
+    }
     for (const [flagName, key] of macroMap) {
       if (flags[flagName] !== undefined) {
         spec.vibeMacros[key] = Math.max(0, Math.min(1, Number(flags[flagName])));
       }
     }
-    for (const ax of ['palette', 'frame', 'typography', 'motion', 'audio'] as const) {
-      if (spec.axes && typeof flags[ax] === 'string') {
-        spec.axes[ax] = flags[ax] as string;
-      }
-    }
     const path = saveProject(cwd, spec, err);
-    const ds = composeDesignSystem(registry, spec);
-    if (asJson) {
-      out(JSON.stringify({ savedTo: path, vibeMacros: spec.vibeMacros, axes: spec.axes, harmonyWarnings: ds.harmonyWarnings }, null, 2));
-    } else {
-      out(`[gdt] Updated Vibe Macros & Axes -> ${path}`);
-      if (ds.harmonyWarnings.length > 0) {
-        for (const w of ds.harmonyWarnings) out(`  ⚠ ${w.reason} (${w.suggestion})`);
-      }
-    }
+    if (asJson) out(JSON.stringify({ savedTo: path, vibeMacros: spec.vibeMacros }, null, 2));
+    else out(`[gdt] Updated Vibe Macros -> ${path}`);
     return 0;
   }
 
@@ -535,21 +461,18 @@ Usage: gdt [--workspace <directory>] <command>
 
   if (cmd === 'validate') {
     if (flags.registry) {
-      const results = Object.keys(DEFAULT_REGISTRY.themes).map((themeId) => {
-        const s = createDefaultComposition(themeId, 'action-rpg', `RegistryCheck_${themeId}`);
-        return { themeId, report: validateProject(DEFAULT_REGISTRY, s) };
-      });
-      const failed = results.filter((r) => !r.report.valid);
+      const report = validateProject(DEFAULT_REGISTRY, createTasteComposition('RegistryCheck'));
       if (asJson) {
-        out(JSON.stringify({ valid: failed.length === 0, results }, null, 2));
+        out(JSON.stringify({ valid: report.valid, report }, null, 2));
       } else {
-        for (const r of results) {
-          out(
-            `  ${r.report.valid ? '✓' : '✗'} Theme '${r.themeId}': ${r.report.errorCount} errors, ${r.report.warningCount} warnings (${r.report.stats.tokenCount} tokens)`
-          );
+        out(
+          `[gdt] Registry ${report.valid ? 'PASSED' : 'FAILED'} — ${report.errorCount} errors, ${report.warningCount} warnings (${report.stats.tokenCount} tokens)`
+        );
+        for (const iss of report.issues) {
+          out(`  [${iss.severity.toUpperCase()}] (${iss.rule}) ${iss.path}: ${iss.message}`);
         }
       }
-      return failed.length === 0 ? 0 : 1;
+      return report.valid ? 0 : 1;
     }
 
     const spec = loadOrCreateProject(cwd);

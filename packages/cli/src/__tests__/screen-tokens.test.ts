@@ -27,7 +27,6 @@ function callTool(name: string, args: Record<string, unknown>) {
 
 beforeEach(async () => {
   cwd = mkdtempSync(join(tmpdir(), 'gdt-screen-tokens-'));
-  await gdt('compose');
   await gdt('scaffold', '--screens', 'title-screen');
   await gdt('screen', 'title-screen');
   const path = join(cwd, 'screens/title-screen.html');

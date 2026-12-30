@@ -34,11 +34,11 @@ Every `ScreenSpec` and `CompoundComponentDef` **must** bind visual, spatial, and
 - Situation recipes (`SituationRecipe`) are pure functions of `(elapsedMs, seed)` evaluated by `@gdt/director`.
 - **Forbidden**: `setTimeout`, `setInterval`, stateful frame accumulators that break arbitrary scrubbing, or unseeded `Math.random()`.
 - **Clock Domains**: Hitstop (`realTimeClock` freeze) pauses `simulationClock` tracks while `uiUnscaledClock` tracks (such as damage popups, parry flashes, or UI highlights) remain responsive (`hitstop-budget` <= `220ms`).
-- **Stepped Pixel Quantization**: Pixel-art themes (`retro-pixel`) use `motion.stepped.default` (`fps`, `pixelSnap`, `scaleSteps`) so `@gdt/director` snaps `translateX`/`translateY` to integer pixel grids and quantizes scale steps cleanly without subpixel shimmer.
+- **Stepped Pixel Quantization**: Pixel-art designs (`taste.motionSteps` above 0) use `motion.stepped.default` (`fps`, `pixelSnap`, `scaleSteps`) so `@gdt/director` snaps `translateX`/`translateY` to integer pixel grids and quantizes scale steps cleanly without subpixel shimmer.
 
 ### Values are tokens, structure is a definition
 
-A recipe, clip or screen is a **definition**: it says which parts exist and in what order. Every value inside it (time, easing, color, stagger) is a **token reference**. Changing the theme then changes the values without touching the structure.
+A recipe, clip or screen is a **definition**: it says which parts exist and in what order. Every value inside it (time, easing, color, stagger) is a **token reference**. Changing the design's tokens then changes the values without touching the structure.
 
 **Clips** (`motion.clip.*`) are authored as `tracks`: one property moving from A to B with its own time and easing. The composer bakes them into plain keyframes.
 
@@ -56,7 +56,7 @@ A recipe, clip or screen is a **definition**: it says which parts exist and in w
 }
 ```
 
-- `after: "previous"` starts a track when the previous track of the same property ends, at any theme speed. `from` must equal that track's `to`. Use `delay` for a plain wait.
+- `after: "previous"` starts a track when the previous track of the same property ends, at any project speed. `from` must equal that track's `to`. Use `delay` for a plain wait.
 - `tracks` and `keyframes` are mutually exclusive.
 - No millisecond literals, except loop periods (`iterations: 0`): duration tokens are too short to repeat.
 - Name clips by purpose (`enter.rise`), never by screen (`inventoryOpen`).

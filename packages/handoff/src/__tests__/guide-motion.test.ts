@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { composeDesignSystem, createDefaultComposition, DEFAULT_REGISTRY, resolveRecipeTiming } from '@gdt/core';
+import { composeDesignSystem, createTasteComposition, DEFAULT_REGISTRY, resolveRecipeTiming } from '@gdt/core';
 import type { GdtRegistry, ScreenSpec } from '@gdt/schema';
 import { buildHandoffBundle } from '../index.js';
 import { renderChoreographySection } from '../guide-motion.js';
 
-const spec = createDefaultComposition();
+const spec = createTasteComposition();
 const ds = composeDesignSystem(DEFAULT_REGISTRY, spec);
 const section = (...ids: string[]) => renderChoreographySection(DEFAULT_REGISTRY, ds, ids).join('\n');
 const ms = (path: string) => (ds.tokens[path].resolvedValue as { value: number }).value;

@@ -24,7 +24,6 @@ function callTool(name: string, args: Record<string, unknown> = {}) {
 
 beforeEach(async () => {
   cwd = mkdtempSync(join(tmpdir(), 'gdt-screens-'));
-  await gdt('compose');
   await gdt('scaffold', '--screens', 'title-screen');
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));

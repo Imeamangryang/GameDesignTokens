@@ -284,7 +284,7 @@ async function materializeSelection(context: StudioContext): Promise<void> {
         return;
       }
       if (res.ok && res.pillars) {
-        const { baseTheme, axes, authoredDesign, ...rest } = state.project;
+        const { authoredDesign, ...rest } = state.project;
         state.project = keepScreenTokens(state.registry, state.project, {
           ...rest,
           taste: pillarsToDesignTaste(res.pillars, state.project.taste),

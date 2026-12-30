@@ -77,5 +77,5 @@ Read these when the work at hand needs them.
 - [authoring-screens-and-concepts.md](references/authoring-screens-and-concepts.md): material for a screen made without the flow, and the draft format of the MCP tool `submit_concept_drafts`.
 - [implementation-guide.md](references/implementation-guide.md): behavior contract, overflow policy, token tiers, audit, guide output, defect classes.
 - [custom-widgets-and-screens.md](references/custom-widgets-and-screens.md): JSON formats of reusable compounds and recipes.
-- [token-taxonomy.md](references/token-taxonomy.md): presets, motion clips, recipes, component styles, token overrides.
+- [token-taxonomy.md](references/token-taxonomy.md): motion clips, recipes, component styles, token overrides.
 - [token-reference-files.md](references/token-reference-files.md): token values in CSS, C++, GDScript and USS syntax.

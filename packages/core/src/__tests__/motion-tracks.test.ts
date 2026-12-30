@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { MotionClipTracksValue, MotionClipValue, ProjectCompositionSpec, VibeMacros } from '@gdt/schema';
+import type { DesignTaste, MotionClipTracksValue, MotionClipValue, ProjectCompositionSpec, VibeMacros } from '@gdt/schema';
 import {
   cloneDefaultRegistry,
   composeDesignSystem,
-  createDefaultComposition,
+  createTasteComposition,
+  DEFAULT_DESIGN_TASTE,
   DEFAULT_REGISTRY,
   evaluateTrackChannel,
   hasClipTracks,
@@ -16,14 +17,24 @@ import {
   type ResolvedDesignSystem,
 } from '../index.js';
 
-const THEMES = Object.keys(DEFAULT_REGISTRY.themes);
+/** Tastes that push the tokens a clip or recipe depends on in opposite directions. */
+const TASTES: Record<string, Partial<DesignTaste>> = {
+  default: {},
+  slow: { motionSpeed: 0.6, bounce: 0 },
+  quick: { motionSpeed: 1.6, bounce: 0.9 },
+  stepped: { motionSteps: 8, silhouette: 'rect' },
+};
+const projectWith = (taste: string): ProjectCompositionSpec => ({
+  ...createTasteComposition(),
+  taste: { ...DEFAULT_DESIGN_TASTE, ...TASTES[taste] },
+});
 
 function specWith(
   overrides: Record<string, unknown> = {},
   macros: Partial<VibeMacros> = {},
-  theme = 'graphite'
+  taste = 'default'
 ): ProjectCompositionSpec {
-  const spec = createDefaultComposition(theme);
+  const spec = projectWith(taste);
   return {
     ...spec,
     vibeMacros: { ...spec.vibeMacros, motionWeight: 0.5, juiceIntensity: 0.5, ...macros },
@@ -67,9 +78,9 @@ const FAST = '{motion.duration.fast}';
 const NORMAL = '{motion.duration.normal}';
 
 describe('motion clip track baking', () => {
-  it('stays within 2% of direct track evaluation for every built-in clip in every theme', () => {
-    for (const theme of THEMES) {
-      const spec = createDefaultComposition(theme);
+  it('stays within 2% of direct track evaluation for every built-in clip in every taste', () => {
+    for (const taste of Object.keys(TASTES)) {
+      const spec = projectWith(taste);
       const ds = composeDesignSystem(DEFAULT_REGISTRY, spec);
       const { juiceScale } = resolveClipMacroScales(spec.vibeMacros);
       const authored = Object.entries(ds.tokens).filter(([, e]) => e.type === 'motion.clip' && hasClipTracks(e.rawValue));
@@ -87,7 +98,7 @@ describe('motion clip track baking', () => {
           const range = (Math.max(...own.flatMap((t) => [t.from, t.to])) - Math.min(...own.flatMap((t) => [t.from, t.to]))) * scale;
           for (let i = 0; i <= 200; i++) {
             const exact = evaluateTrackChannel(own, (i / 200) * span) * scale;
-            expect(Math.abs(sampleBaked(clip, channel, i / 200) - exact) / range, `${theme} ${path} ${channel} @${i}`).toBeLessThan(0.02);
+            expect(Math.abs(sampleBaked(clip, channel, i / 200) - exact) / range, `${taste} ${path} ${channel} @${i}`).toBeLessThan(0.02);
           }
         }
       }
@@ -165,11 +176,11 @@ describe('motion clip track baking', () => {
   });
 });
 
-describe('theme and macro scaling', () => {
+describe('macro scaling', () => {
   it('follows token durations without scaling them twice', () => {
     for (const motionWeight of [0, 0.5, 1]) {
-      for (const theme of THEMES) {
-        const ds = composeDesignSystem(DEFAULT_REGISTRY, specWith({}, { motionWeight }, theme));
+      for (const taste of Object.keys(TASTES)) {
+        const ds = composeDesignSystem(DEFAULT_REGISTRY, specWith({}, { motionWeight }, taste));
         expect(clipOf(ds, RISE).durationMs).toBe(durationOf(ds, 'normal'));
         expect(clipOf(ds, 'motion.clip.enter.titleSettle').durationMs).toBe(durationOf(ds, 'normal') + durationOf(ds, 'deliberate'));
       }
@@ -219,21 +230,20 @@ describe('theme and macro scaling', () => {
 });
 
 describe('built-in clips', () => {
-  it('validate with 0 errors and 0 warnings in all 12 themes at both motionWeight extremes', () => {
-    expect(THEMES).toHaveLength(12);
-    for (const theme of THEMES) {
-      expect(validateProject(DEFAULT_REGISTRY, createDefaultComposition(theme)).issues).toEqual([]);
+  it('validate with 0 errors and 0 warnings in every taste at both motionWeight extremes', () => {
+    for (const taste of Object.keys(TASTES)) {
+      expect(validateProject(DEFAULT_REGISTRY, projectWith(taste)).issues).toEqual([]);
       for (const motionWeight of [0, 1]) {
-        expect(validateProject(DEFAULT_REGISTRY, specWith({}, { motionWeight }, theme)).issues).toEqual([]);
+        expect(validateProject(DEFAULT_REGISTRY, specWith({}, { motionWeight }, taste)).issues).toEqual([]);
       }
     }
   });
 
   it('exits end invisible and are shorter than their entrances; scene clips clear the stage at minimum juice', () => {
     const pairs = { fade: 'fade', sink: 'rise', slideStart: 'slideStart', slideEnd: 'slideEnd' };
-    for (const theme of THEMES) {
+    for (const taste of Object.keys(TASTES)) {
       for (const motionWeight of [0, 1]) {
-        const ds = composeDesignSystem(DEFAULT_REGISTRY, specWith({}, { motionWeight, juiceIntensity: 0 }, theme));
+        const ds = composeDesignSystem(DEFAULT_REGISTRY, specWith({}, { motionWeight, juiceIntensity: 0 }, taste));
         for (const [exit, enter] of Object.entries(pairs)) {
           const out = clipOf(ds, `motion.clip.exit.${exit}`);
           expect(out.durationMs).toBeLessThan(clipOf(ds, `motion.clip.enter.${enter}`).durationMs);

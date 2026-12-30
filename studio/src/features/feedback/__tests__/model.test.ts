@@ -1,7 +1,7 @@
 import {
   addFeedbackItem,
   composeDesignSystem,
-  createDefaultComposition,
+  createTasteComposition,
   createEmptyFeedbackDoc,
   DEFAULT_REGISTRY,
   updateFeedbackComment,
@@ -25,7 +25,7 @@ import {
   setPicturePath,
 } from '../model.js';
 
-const ds = composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition('graphite', 'action-rpg', 'Test'));
+const ds = composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition('Test'));
 const screen: ScreenSpec = {
   id: 'inventory',
   name: '인벤토리',

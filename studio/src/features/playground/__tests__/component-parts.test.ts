@@ -1,10 +1,10 @@
-import { composeDesignSystem, createDefaultComposition, DEFAULT_REGISTRY } from '@gdt/core';
+import { composeDesignSystem, createTasteComposition, DEFAULT_REGISTRY } from '@gdt/core';
 import { describe, expect, it } from 'vitest';
 import { buildPartView, collectPartTokenPaths, definedStates, listPartPaths } from '../component-parts.js';
 import { renderButtonStateMatrix } from '../state-matrix.js';
 import { LAB_GROUPS, labTokenPaths, renderTokenDockContent } from '../token-panel-view.js';
 
-const ds = composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition());
+const ds = composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition());
 
 describe('buildPartView', () => {
   it('marks what a state changes and what it keeps', () => {

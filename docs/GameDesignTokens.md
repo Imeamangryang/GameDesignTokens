@@ -33,7 +33,7 @@ AI를 활용해 게임 UI를 개발하거나 디자이너 없이 소규모로 �
 
 - 거의 모든 게임 장르를 포괄하는 디자인 토큰과 고퀄리티 상황별 연출 규약(Feedback / Situation Recipe)을 축적한다.
 - 플랫폼에 종속되지 않는 JSON 형식으로 모든 토큰, 프리셋, 연출 레시피, 화면 구조를 관리한다.
-- 베이스 테마와 세부 축(형태, 재질, 모션, 음향, 등급 체계)을 조합해 완성된 토큰 세트를 즉시 생성한다.
+- 사용자가 고른 시안에서 완성된 토큰 세트와 부품을 만든다.
 - 게임에 들어갈 화면들을 선택해 토큰이 바인딩된 인터랙티브 UI 목업을 구성하고 AI와 함께 커스터마이징한다.
 - **Single Core, Multi-Surface** 원칙에 따라 **웹 스튜디오(쇼케이스/무설치 체험)**, **경량 데스크탑 프로그램(로컬 프로젝트 직접 연동)**, 그리고 헤드리스 **CLI / Agent Skill / MCP** 인터페이스가 모두 동일한 코어를 공유하도록 설계한다.
 - 완성된 목업을 **엔진 중립 구현 가이드**로 내보내, 어떤 엔진에서든 다른 사람·에이전트가 빠뜨림 없이 다시 만들 수 있게 한다. 엔진 어댑터는 만들지 않는다(10절).
@@ -42,8 +42,8 @@ AI를 활용해 게임 UI를 개발하거나 디자이너 없이 소규모로 �
 
 특정 엔진 전용의 무거운 UI 프레임워크를 새로 발명하는 것이 아니라, 다음 세 축이 결합된 **오픈소스 게임 프레젠테이션 생태계**를 지향한다.
 
-- **Registry (지식 원본)**: 전 장르 디자인 토큰, 테마 프리셋, 고퀄리티 연출 레시피, 절차적 사운드 파라미터, 표준 게임 UI 부품 규약의 단일 원본.
-- **Studio (웹 & 데스크탑 워크벤치)**: 스타일 프리셋 선택 → 게임 화면 목업 조립 → 실시간 연출·음향 검수 및 로컬 파일 기반 AI 협업을 수행하는 **웹 앱 및 경량 네이티브 데스크탑 프로그램**.
+- **Registry (지식 원본)**: 전 장르 디자인 토큰, 고퀄리티 연출 레시피, 절차적 사운드 파라미터, 표준 게임 UI 부품 규약의 단일 원본.
+- **Studio (웹 & 데스크탑 워크벤치)**: 시안 선택 → 게임 화면 목업 조립 → 실시간 연출·음향 검수 및 로컬 파일 기반 AI 협업을 수행하는 **웹 앱 및 경량 네이티브 데스크탑 프로그램**.
 - **Agent Interface (에이전트 네이티브 도구)**: GUI 없이도 외부 코딩 에이전트가 탐색·조합·목업 생성·검증·구현 가이드 출력을 수행할 수 있는 Skill, CLI, MCP 인터페이스.
 
 게임의 내부 로직(전투 공식, 확률 등)은 각 게임이 담당하고, 본 프로젝트는 발생한 상태와 콘텐츠를 플레이어에게 **어떻게 매력적이고 일관되게 전달·표현할 것인가**를 정의한다.
@@ -52,7 +52,7 @@ AI를 활용해 게임 UI를 개발하거나 디자이너 없이 소규모로 �
 
 ```mermaid
 flowchart LR
-    S1["1. 스타일 & 토큰 프리셋 조합<br/>(테마 · 재질 · 모션 · 사운드)"] --> S2["2. 게임 화면 선택 & 목업 구성<br/>(로비 · HUD · 인벤토리 · 보상창)"]
+    S1["1. 시안 고르기 & 토큰 생성<br/>(색 · 재질 · 모션 · 사운드)"] --> S2["2. 게임 화면 선택 & 목업 구성<br/>(로비 · HUD · 인벤토리 · 보상창)"]
     S2 --> S3["3. GUI + AI 커스터마이징<br/>(토큰 조정 · 목업 및 연출 변형)"]
     S3 --> S4["4. 구현 가이드 핸드오프<br/>(엔진 중립 · 행동표 · 검수 판정표)"]
 ```
@@ -61,7 +61,7 @@ flowchart LR
 
 1. **시나리오 A — 프로그램 없이 100% 에이전트 단독 활용 (Headless / Patch.gg 스타일)**
    - 개발자가 코딩 에이전트(Claude Code, Codex, Cursor, Antigravity 등)에 Skill 또는 MCP만 연결하고 자연어로 지시한다.
-   - 에이전트가 CLI/MCP를 통해 장르에 맞는 스타일 프리셋 조합(`compose`), 필요한 화면 및 연출 레시피 생성(`scaffold`), 규약 검증(`validate`)·성숙도 감사(`audit`)를 수행하고, 출력된 구현 가이드를 따라 대상 게임 엔진에서 구현한다.
+   - 에이전트가 CLI/MCP를 통해 시안 생성(`drafts`)과 선택(`pick`), 필요한 화면 및 연출 레시피 생성(`scaffold`), 규약 검증(`validate`)·성숙도 감사(`audit`)를 수행하고, 출력된 구현 가이드를 따라 대상 게임 엔진에서 구현한다.
 2. **시나리오 B — 웹 GUI에서 시안 확정 후 외부 에이전트로 핸드오프**
    - 브라우저 스튜디오에서 눈과 귀로 테마·모션·사운드를 비교하며 고르고, 게임에 들어갈 화면 목업을 구성한다.
    - 출력된 핸드오프 번들의 구현 가이드(`guide/`)를 게임 엔진 프로젝트의 에이전트나 개발자에게 전달해 그대로 구현하게 한다.
@@ -290,21 +290,11 @@ flowchart LR
 
 ---
 
-## 7. 스타일 프리셋 조합 & UI 화면 목업 시스템
+## 7. 시안에서 토큰으로 & UI 화면 목업 시스템
 
-### 7.1 프리셋 조합기 (Preset Composer)
+### 7.1 시안에서 토큰으로
 
-백지에서 수백 개 토큰을 일일이 지정하지 않도록, **베이스 테마 선택**과 **세부 축(Axis) 믹스앤매치**를 지원한다.
-
-- **Base Theme**: `Graphite`, `Frost`를 시작으로 `Dark Fantasy`, `Tactical Sci-Fi`, `Modern JRPG`, `Cozy Fantasy`, `Retro Pixel`, `Eastern Ink` 등으로 확장
-- **조합 가능한 프리셋 축**:
-  1. **Color & Surface Mood**: 팔레트 명암 대비, 배경/패널 재질(무광 금속, 블러 유리, 양피지, 홀로그램)
-  2. **Shape & Ornament**: 모서리 절삭(`cut`), 곡률(`radius`), 이중 프레임, 모서리 문양/눈금 장식
-  3. **Motion & Juice Profile**: 절도 있는 스냅(빠름) / 부드러운 감속 / 탄성 오버슈트 / 프레임 스텝(레트로)
-  4. **Audio Cue Pack**: 디지털 파형 / 유리·크리스탈 / 금속·가죽 / 어쿠스틱·칩튠
-  5. **Semantic & Genre Profile**: 등급 단계 수(4~6단계), 전투 속성 세트, 타겟 해상도 및 입력 방식(마우스·키보드 / 게임패드 / 터치)
-
-프리셋을 고르면 일관성이 검증된 디자인 토큰 번들과 연출 레시피 세트가 즉시 합성된다.
+백지에서 수백 개 토큰을 일일이 지정하거나 준비된 테마를 조합하지 않는다. AI가 만든 시안 4개 중 하나를 고르면 그 모습에서 토큰과 부품을 만들고, 이후 Vibe 매크로와 개별 토큰으로 조정한다.
 
 ### 7.2 표준 게임 UI 프리미티브 (UI Primitives)
 
@@ -394,7 +384,6 @@ UI 목업을 제멋대로인 순수 HTML 조각으로 만들면 GUI 조작도 �
 | 데이터 종류 | 파일 예시 | 역할 |
 | --- | --- | --- |
 | **Token** | `*.tokens.json` | 원시 값, 의미 값, 컴포넌트 값 및 토큰 간 참조 |
-| **Preset / Theme** | `theme.json`, `*.preset.json` | 테마 메타데이터, 축별 프리셋 조합 정의 및 오버라이드 |
 | **Situation Recipe** | `*.recipe.json` | 게임 상황별 다층 연출 타임라인 및 절차적 사운드·이펙트 조합 |
 | **Screen Spec** | `*.screen.json` | 표준 게임 UI 프리미티브로 구성된 화면 목업 구조와 바인딩된 상태·연출 |
 | **Feedback Log** | `ui-feedback.json` | 화면·컴포넌트·타임라인 시점(`atMs`)·연결 토큰이 포함된 구조화 검수 피드백 |
@@ -414,12 +403,12 @@ UI 목업을 제멋대로인 순수 HTML 조각으로 만들면 GUI 조작도 �
 
 ```mermaid
 flowchart TD
-    R["Registry (JSON)<br/>Tokens · Presets · Situation Recipes · Synth Audio · UI Primitives · Screens"]
+    R["Registry (JSON)<br/>Tokens · Situation Recipes · Synth Audio · UI Primitives · Screens"]
     C["Headless Core (Lightweight TypeScript)<br/>search · compose · scaffold · validate · feedback · export"]
 
     R --> C
 
-    C <--> WebStudio["Web GUI Studio (GitHub Pages)<br/>무설치 쇼케이스 · 프리셋 조합 · 타임라인 피드백 · 번들 다운로드"]
+    C <--> WebStudio["Web GUI Studio (GitHub Pages)<br/>무설치 쇼케이스 · 시안 고르기 · 타임라인 피드백 · 번들 다운로드"]
     C <--> DesktopStudio["Desktop Studio App (Electron)<br/>로컬 프로젝트 열기 · 실시간 파일/피드백 감시 · 핸드오프 출력"]
     C <--> Agent["Agent-First Interface<br/>Agent Skill (SKILL.md) · CLI · MCP Server"]
 
@@ -437,8 +426,8 @@ flowchart TD
 
 | 코어 연산 | 역할 | GUI (Web / Desktop) 연결 | Agent (Skill / MCP / CLI) 연결 |
 | --- | --- | --- | --- |
-| **`search / list`** | 테마, 축별 프리셋, 상황 레시피, 화면 패턴 탐색 | 갤러리 및 필터 UI | 장르·키워드 기반 최소 컨텍스트 검색 |
-| **`compose`** | 선택한 프리셋들과 커스텀 오버라이드를 병합해 토큰 세트 합성 | 프리셋 조합기 & 슬라이더 | 명령어/호출 한 번으로 프로젝트 토큰 생성 |
+| **`search / list`** | 상황 레시피, 화면 패턴, 토큰 탐색 | 갤러리 및 필터 UI | 장르·키워드 기반 최소 컨텍스트 검색 |
+| **`compose`** | 시안의 taste, 작성된 토큰, 커스텀 오버라이드를 병합해 토큰 세트 합성 | 토큰 화면 | 별도 명령 없이 코어가 수행 |
 | **`scaffold`** | 선택한 게임 화면 목록과 상황 팩으로 UI 목업 스펙 생성 | 화면 체크리스트 & 목업 뷰 | 화면별 컴포넌트 구조 및 상태 스펙 생성 |
 | **`validate`** | 스키마, 참조 무결성, 명도 대비, 음량/연출 위계, 필수 키 검증 | 실시간 경고 배지 표시 | 에이전트 수정 후 자동 자체 검수(Self-check) |
 | **`feedback`** | 화면·타임라인 시점(`atMs`) 기반 피드백 조회·추가·완료 처리 | 타임라인 프리즈 & 핀 오버레이 | `gdt feedback list / resolve`로 수정 항목 즉시 소화 |
@@ -456,15 +445,15 @@ flowchart TD
 별도 프로그램을 띄우지 않고도 에이전트 생태계에서 즉시 가져다 쓸 수 있도록 투트랙으로 구성한다.
 
 1. **Agent Skill + CLI (초기 핵심, 무설치/경량)**
-   - `SKILL.md`와 CLI 스크립트만으로 에이전트가 테마/상황 팩 조회 → 토큰 합성 → 화면 목업 생성 → 피드백 소화 → 구현 가이드 출력을 일관되게 수행한다.
+   - `SKILL.md`와 CLI 스크립트만으로 에이전트가 시안 생성 → 상황 팩 조회 → 토큰 합성 → 화면 목업 생성 → 피드백 소화 → 구현 가이드 출력을 일관되게 수행한다.
 2. **MCP Server (규모 확장 및 원격/로컬 쿼리)**
-   - 토큰과 상황 레시피가 수천 개로 늘어나더라도 에이전트가 전체 JSON을 읽지 않고 필요한 슬라이스만 조회할 수 있도록 `list_presets`, `compose_theme`, `get_situation_recipe`, `scaffold_screens`, `list_feedback`, `get_engine_context`, `validate_spec` 등의 도구를 제공한다.
+   - 토큰과 상황 레시피가 수천 개로 늘어나더라도 에이전트가 전체 JSON을 읽지 않고 필요한 슬라이스만 조회할 수 있도록 `get_recipe`, `scaffold_screens`, `list_feedback`, `get_engine_context`, `validate_spec` 등의 도구를 제공한다.
 3. **표준 Handoff Pack 출력 구조**
    - 스튜디오 또는 CLI에서 작업을 마치면 외부 에이전트가 어떤 게임 엔진 프로젝트에서든 즉시 읽고 구현할 수 있는 자기완결적 폴더(또는 매니페스트)를 생성한다.
 
 ```text
 design-handoff/
-├── gdt.manifest.json      # 선택된 프리셋 조합, 검증 결과, 토큰 성숙도 등급
+├── gdt.manifest.json      # 프로젝트 설정, 검증 결과, 토큰 성숙도 등급
 ├── tokens.resolved.json   # 참조 해결이 완료된 최종 디자인 토큰 세트
 ├── flow-graph.json        # 화면 흐름과 펼친 노드 트리
 ├── recipes.bundle.json    # 사용된 상황별 연출 레시피와 사운드 이벤트
@@ -557,10 +546,8 @@ GameDesignTokens/
 ├── package.json
 │
 ├── registry/                  # 플랫폼 중립 단일 데이터 원본 (JSON)
-│   ├── schemas/               # token, preset, recipe, screen, theme JSON Schema
+│   ├── schemas/               # project, recipe, screen, compound, feedback JSON Schema
 │   ├── base/                  # 공통 파운데이션, 시맨틱, Game Juice 원자 토큰
-│   ├── presets/               # 축별 프리셋 (shape, material, motion, audio, rarity)
-│   ├── themes/                # 완성형 테마 (graphite, frost 등)
 │   ├── recipes/               # 장르 모듈형 상황 연출 팩 (combat, reward, card, rhythm, world...)
 │   ├── primitives/            # 표준 게임 UI 부품 규약 (Frame, ItemSlot, StatGauge 등)
 │   ├── screens/               # 기본 화면 목업 템플릿 (battle-hud, inventory, reward-draft 등)
@@ -574,7 +561,7 @@ GameDesignTokens/
 ├── studio/                    # GUI 워크벤치 (정적 웹 & Electron 데스크탑 앱 공용 UI)
 │   ├── index.html
 │   ├── src/
-│   │   ├── composer/          # 스타일 & 프리셋 조합 UI
+│   │   ├── composer/          # 시안 고르기 & 토큰 조정 UI
 │   │   ├── mockup-canvas/     # 게임 화면 목업 조립 및 실시간 인터랙티브 뷰
 │   │   ├── feedback-lab/      # 전 장르 상황 연출 시연기 (Canvas/WebGL + 절차적 신스 오디오)
 │   │   ├── workspace-bridge/  # 로컬 파일 열기·감시(Hot-Reload) 브리지 (Desktop / Local Dev)

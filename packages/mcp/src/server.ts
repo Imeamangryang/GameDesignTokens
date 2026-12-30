@@ -2,7 +2,7 @@
 /**
  * @gdt/mcp — Zero-Dependency Progressive-Disclosure Model Context Protocol (MCP) Server
  * Speaks standard JSON-RPC 2.0 over stdio (compatible with Claude Code, Cursor, Antigravity, Gemini CLI).
- * Exposes 14 tools covering Concept Drafts, Taste Recommendation, Composition, Granular Token Overrides,
+ * Exposes 13 tools covering Concept Drafts, Vibe Macros, Granular Token Overrides,
  * Custom Compound/Screen/Recipe Authoring (with pre-commit guardrails), Token Maturity Audit,
  * Spatiotemporal Feedback, the engine-neutral Implementation Guide handoff, and token value reference files.
  * Requires ZERO API keys.
@@ -17,9 +17,9 @@ import {
   auditTokenMaturity,
   buildScreenFlowGraph,
   composeDesignSystem,
-  createDefaultComposition,
   createEmptyDraftSession,
   createEmptyFeedbackDoc,
+  createTasteComposition,
   formatFeedbackForAgent,
   formatMaturityReport,
   getPendingScreens,
@@ -29,7 +29,6 @@ import {
   mergeRegistryOverlay,
   normalizeScreenCategory,
   pillarsToDesignTaste,
-  recommendFromPrompt,
   resetTokenOverrides,
   resolveMixedDraftPillars,
   resolveScreenState,
@@ -141,27 +140,12 @@ const MCP_TOOLS = [
     },
   },
   {
-    name: 'recommend_style',
+    name: 'tweak_vibe_macros',
     description:
-      'Recommends harmonious Game Design Token themes (including retro-pixel), 6-axis presets, and Genre Blueprints from a natural-language game description (Korean or English).',
+      'Adjusts the 5 Semantic Vibe Macros (sharpness, ornamentDensity, motionWeight, juiceIntensity, audioWarmth; 0..1, neutral 0.5) of gdt.project.json. Macros left out keep their value.',
     inputSchema: {
       type: 'object',
       properties: {
-        prompt: { type: 'string', description: 'Game genre, platform, and aesthetic mood description' },
-        applyToWorkspace: { type: 'boolean', description: 'Save top recommendation to gdt.project.json' },
-      },
-      required: ['prompt'],
-    },
-  },
-  {
-    name: 'compose_project',
-    description:
-      'Creates or tweaks gdt.project.json using an Archetype Theme, 6-Axis presets, or the 5 Semantic Vibe Macros (sharpness, ornamentDensity, motionWeight, juiceIntensity, audioWarmth).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        baseTheme: { type: 'string' },
-        blueprintId: { type: 'string' },
         vibeMacros: {
           type: 'object',
           properties: {
@@ -172,17 +156,8 @@ const MCP_TOOLS = [
             audioWarmth: { type: 'number' },
           },
         },
-        axes: {
-          type: 'object',
-          properties: {
-            palette: { type: 'string' },
-            frame: { type: 'string' },
-            typography: { type: 'string' },
-            motion: { type: 'string' },
-            audio: { type: 'string' },
-          },
-        },
       },
+      required: ['vibeMacros'],
     },
   },
   {
@@ -306,7 +281,7 @@ function loadMergedRegistry(cwd: string): GdtRegistry {
 function loadProject(cwd: string): ProjectCompositionSpec {
   const p = resolve(cwd, 'gdt.project.json');
   if (existsSync(p)) return JSON.parse(readFileSync(p, 'utf8')) as ProjectCompositionSpec;
-  return createDefaultComposition('graphite', 'action-rpg', 'GameUIProject');
+  return createTasteComposition('GameUIProject');
 }
 
 /** Saves the project and brings the token block of every screen file up to date with it. The result is spread into the reply. */
@@ -522,7 +497,7 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
 
         let nextProject: ProjectCompositionSpec;
         if (args.pillars && typeof args.pillars === 'object') {
-          const { baseTheme, axes, authoredDesign, ...rest } = baseProject;
+          const { authoredDesign, ...rest } = baseProject;
           nextProject = {
             ...rest,
             taste: pillarsToDesignTaste(args.pillars as DraftPillars, baseProject.taste),
@@ -577,38 +552,11 @@ export function handleMcpRequest(req: JsonRpcRequest, cwd = resolveMcpWorkspaceD
         });
       }
 
-      if (name === 'recommend_style') {
-        const recs = recommendFromPrompt(registry, String(args.prompt ?? ''));
-        if (args.applyToWorkspace && recs[0]) {
-          saveProject(cwd, recs[0].suggestedSpec);
-        }
-        return textReply(recs.slice(0, 3));
-      }
-
-      if (name === 'compose_project') {
-        let spec = loadProject(cwd);
-        if (typeof args.baseTheme === 'string' && registry.themes[args.baseTheme]) {
-          spec = createDefaultComposition(
-            args.baseTheme,
-            typeof args.blueprintId === 'string' ? args.blueprintId : spec.blueprintId,
-            spec.projectName
-          );
-        }
-        if (args.vibeMacros && typeof args.vibeMacros === 'object') {
-          spec.vibeMacros = { ...spec.vibeMacros, ...(args.vibeMacros as Partial<VibeMacros>) };
-        }
-        if (args.axes && (spec.taste || !spec.axes)) throw new Error('Use materialize_draft_tokens or set_token_override for a taste project.');
-        if (spec.axes && args.axes && typeof args.axes === 'object') {
-          spec.axes = { ...spec.axes, ...(args.axes as Partial<typeof spec.axes>) };
-        }
+      if (name === 'tweak_vibe_macros') {
+        const spec = loadProject(cwd);
+        spec.vibeMacros = { ...spec.vibeMacros, ...(args.vibeMacros as Partial<VibeMacros>) };
         const refresh = saveProject(cwd, spec);
-        const ds = composeDesignSystem(registry, spec);
-        return textReply({
-          saved: true,
-          ...refresh,
-          spec,
-          harmonyWarnings: ds.harmonyWarnings,
-        });
+        return textReply({ saved: true, ...refresh, vibeMacros: spec.vibeMacros });
       }
 
       if (name === 'set_token_override') {

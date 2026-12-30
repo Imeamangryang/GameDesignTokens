@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   composeDesignSystem,
-  createDefaultComposition,
+  createTasteComposition,
   DEFAULT_REGISTRY,
   evaluateCubicBezier as coreBezier,
   resolveRecipeTiming,
@@ -17,7 +17,7 @@ import {
 } from '../index.js';
 
 const compose = (motionWeight: number) => {
-  const spec = createDefaultComposition();
+  const spec = createTasteComposition();
   return composeDesignSystem(DEFAULT_REGISTRY, { ...spec, vibeMacros: { ...spec.vibeMacros, motionWeight } });
 };
 const ds = compose(0.5);

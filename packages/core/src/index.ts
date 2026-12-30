@@ -2,7 +2,6 @@ export * from './color.js';
 export * from './composer.js';
 export * from './token-overrides.js';
 export * from './screen-tokens.js';
-export * from './recommender.js';
 export * from './scaffolder.js';
 export * from './validator.js';
 export * from './feedback.js';

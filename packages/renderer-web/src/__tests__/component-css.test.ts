@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ScreenNode, ScreenSpec } from '@gdt/schema';
-import { CORE_TOKENS, composeDesignSystem, createDefaultComposition, DEFAULT_REGISTRY, type ResolvedDesignSystem } from '@gdt/core';
+import { CORE_TOKENS, composeDesignSystem, createTasteComposition, DEFAULT_REGISTRY, type ResolvedDesignSystem } from '@gdt/core';
 import { buildCompiledComponentsCss, buildCustomScreenSrcdoc, buildDesignSystemCssVarsMap, renderScreenStageHtml } from '../index.js';
 
 const BRAND = '{color.accent.secondary}';
 const compose = (tokenOverrides: Record<string, unknown> = {}) =>
-  composeDesignSystem(DEFAULT_REGISTRY, { ...createDefaultComposition(), tokenOverrides });
+  composeDesignSystem(DEFAULT_REGISTRY, { ...createTasteComposition(), tokenOverrides });
 
 /** Overrides one state of a core part, keeping the rest of its definition. */
 function withState(part: string, state: string, slots: Record<string, string>) {

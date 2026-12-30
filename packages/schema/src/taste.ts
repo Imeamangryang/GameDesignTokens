@@ -1,5 +1,5 @@
 /**
- * @gdt/schema — Taste Discovery, Vibe Macros, 6-Axis Harmony Guardrails, and Genre Blueprints
+ * @gdt/schema — Design Taste, Vibe Macros, and the Project Composition Spec
  */
 
 import type { SoundMaterialId, SynthPatchSpec } from './audio.js';
@@ -12,7 +12,6 @@ import type {
   InnerStrokeStyle,
   InputGlyphMode,
   LocaleScriptId,
-  TokenTree,
   ShapeSilhouette,
   SurfacePatternKind,
   OrnamentKind,
@@ -45,109 +44,6 @@ export const DEFAULT_VIBE_MACROS: VibeMacros = {
   juiceIntensity: 0.5,
   audioWarmth: 0.5,
 };
-
-export type HarmonyTag =
-  | 'tactical'
-  | 'scifi'
-  | 'minimal'
-  | 'glass'
-  | 'crafted'
-  | 'cozy'
-  | 'fantasy'
-  | 'gothic'
-  | 'arcade'
-  | 'pop'
-  | 'pixel'
-  | 'eastern'
-  | 'dark'
-  | 'light'
-  | 'high-contrast';
-
-export type PresetAxisKind =
-  | 'palette'
-  | 'frame'
-  | 'typography'
-  | 'motion'
-  | 'audio'
-  | 'domain';
-
-export interface AxisPreset {
-  id: string;
-  axis: PresetAxisKind;
-  name: string;
-  summary: string;
-  /** Aesthetic tags describing this preset's character */
-  tags: HarmonyTag[];
-  /** Tags that harmonize naturally with this preset */
-  affinityTags: HarmonyTag[];
-  /** Tags that produce aesthetic dissonance ("Frankenstein warning") unless user intentionally overrides */
-  conflictTags: HarmonyTag[];
-  /** Suggested companion preset IDs on other axes when this preset is selected */
-  suggestedCompanions?: Partial<Record<Exclude<PresetAxisKind, 'domain'>, string>>;
-  tokens: TokenTree;
-  synthPatch?: SynthPatchSpec;
-}
-
-/** 4 Bipolar Taste Discovery coordinates (-1.0 to +1.0) for the Visual A/B Taste Finder */
-export interface TasteCoordinates {
-  /** -1.0 Soft/Cozy <-> +1.0 Sharp/Tactical */
-  softToSharp: number;
-  /** -1.0 Minimal/Clean <-> +1.0 Ornate/Crafted */
-  minimalToOrnate: number;
-  /** -1.0 Snappy/Light <-> +1.0 Weighty/Dramatic */
-  lightToWeighty: number;
-  /** -1.0 Bright/Daylight <-> +1.0 Dark/Atmospheric */
-  brightToDark: number;
-}
-
-export interface ThemeArchetype {
-  id: string;
-  code: string;
-  name: string;
-  tagline: string;
-  description: string;
-  tasteCoordinates: TasteCoordinates;
-  tags: HarmonyTag[];
-  genreFit: string[];
-  defaultAxes: {
-    palette: string;
-    frame: string;
-    typography: string;
-    motion: string;
-    audio: string;
-    domains: string[];
-  };
-  defaultVibeMacros: VibeMacros;
-  /** Theme-specific signature overrides layered atop its default axes */
-  signatureTokens?: TokenTree;
-}
-
-export interface HarmonyWarning {
-  severity: 'advisory' | 'clash';
-  axisA: PresetAxisKind;
-  presetA: string;
-  axisB: PresetAxisKind;
-  presetB: string;
-  reason: string;
-  suggestion: string;
-}
-
-/** Opinionated Genre Blueprint & AI Agent Design Playbook */
-export interface GenreBlueprint {
-  id: string;
-  name: string;
-  summary: string;
-  keywords: string[];
-  recommendedThemes: string[];
-  recommendedDomains: string[];
-  recommendedErgonomics: FormFactorId;
-  recommendedScreens: string[];
-  requiredRecipes: string[];
-  /** Explicit visual hierarchy & pacing rules injected into AI Agent context */
-  designRules: string[];
-  /** Common amateur/AI mistakes explicitly forbidden in this genre */
-  antiPatterns: string[];
-}
 
 export interface DesignPalette {
   canvas: OklchColorValue;
@@ -202,17 +98,6 @@ export interface DesignTaste {
 
 export interface ProjectCompositionSpec {
   projectName: string;
-  blueprintId?: string;
-  /** Legacy project input. New compositions store editable taste values. */
-  baseTheme?: string;
-  axes?: {
-    palette: string;
-    frame: string;
-    typography: string;
-    motion: string;
-    audio: string;
-    domains: string[];
-  };
   taste?: DesignTaste;
   tasteSelections?: Record<string, string[]>;
   vibeMacros: VibeMacros;

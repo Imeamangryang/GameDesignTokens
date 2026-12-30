@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { composeDesignSystem, createDefaultComposition, DEFAULT_REGISTRY } from '@gdt/core';
+import { composeDesignSystem, createTasteComposition, DEFAULT_REGISTRY } from '@gdt/core';
 import { previewAuthoredDesign } from '../../../scripts/portable/host.mjs';
 import { buildScreenPreviewShell } from '../../src/features/screen-viewer/preview-shell.js';
 
@@ -25,7 +25,7 @@ const { buildPreviewDocument, runScreenWorkspaceTask, MAX_SOURCE_CHARS } = requi
 };
 
 const plan = { id: 'inventory', name: '인벤토리', catalogId: 'inventory', category: 'custom', layer: 'menu' } as const;
-const project = createDefaultComposition('graphite', 'action-rpg', 'Test');
+const project = createTasteComposition('Test');
 const ds = composeDesignSystem(DEFAULT_REGISTRY, project);
 const previewShell = buildScreenPreviewShell(ds, plan);
 const longCss = `.specimen{color:red}${'/* detail */'.repeat(1500)}.last-rule{color:blue}`;

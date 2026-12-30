@@ -13,20 +13,16 @@ import {
   computeBeforeAfterDiff,
   contrastRatio,
   createCustomPlannedScreen,
-  createDefaultComposition,
   createEmptyFeedbackDoc,
   createEmptyRegistryOverlay,
   createPlannedScreenFromCatalog,
   createTasteComposition,
-  evaluateHarmony,
   formatFeedbackForAgent,
   getPendingScreens,
   getReadyScreens,
-  matchTasteCoordinates,
   materializeDraftSelectionToProject,
   mergeRegistryOverlay,
   promoteCssAnimationsToTokens,
-  recommendFromPrompt,
   removeFeedbackItem,
   resolveScreenState,
   setFeedbackStatus,
@@ -135,7 +131,7 @@ function createSampleProjectScreens(): Record<string, ScreenSpec> {
   };
 }
 
-describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine', () => {
+describe('@gdt/core — Perceptual Color, Validator & Feedback Engine', () => {
   it('compiles OKLCH colors into valid sRGB gamut and simulates CVD / hue-strip modes', () => {
     const vividGold = compileOklchColor({ l: 0.85, c: 0.28, h: 82 });
     expect(vividGold.hex).toMatch(/^#[0-9a-fA-F]{6}$/);
@@ -155,7 +151,7 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
     expect(SCREEN_CATALOG_CATEGORIES.filter((c) => c.id !== 'custom')).toHaveLength(7);
     expect(GAME_UI_SCREEN_CATALOG.length).toBeGreaterThanOrEqual(48);
 
-    const spec = createDefaultComposition('graphite', 'action-rpg', 'EmptyStart');
+    const spec = createTasteComposition('EmptyStart');
     expect(spec.selectedScreens).toHaveLength(0);
     expect(spec.plannedScreens).toHaveLength(0);
 
@@ -182,29 +178,8 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
     expect(getPendingScreens(spec, merged)).toHaveLength(2);
   });
 
-  it('validates all 12 Archetype Themes with 0 errors and 0 warnings', () => {
-    const themeIds = Object.keys(DEFAULT_REGISTRY.themes);
-    expect(themeIds.length).toBe(12);
-    expect(themeIds).toContain('retro-pixel');
-    expect(themeIds).toContain('royal-parchment');
-    expect(themeIds).toContain('candy-casual');
-
-    for (const themeId of themeIds) {
-      const spec = createDefaultComposition(themeId, 'action-rpg', `Test_${themeId}`);
-      spec.axes.domains = ['domain-status'];
-      const report = validateProject(DEFAULT_REGISTRY, spec);
-      if (!report.valid || report.warningCount > 0) {
-        console.error(`Issues in theme ${themeId}:`, report.issues);
-      }
-      expect(report.valid).toBe(true);
-      expect(report.errorCount).toBe(0);
-      expect(report.warningCount).toBe(0);
-      expect(report.stats.screenCount).toBe(0);
-    }
-  });
-
   it('resolves all 5-pillar CORE_TOKEN_PILLARS cleanly without legacy bloat tokens', () => {
-    const spec = createDefaultComposition('graphite', 'action-rpg');
+    const spec = createTasteComposition();
     spec.ergonomicsProfile = 'console-10ft';
     const ds = composeDesignSystem(DEFAULT_REGISTRY, spec);
 
@@ -222,18 +197,8 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
     expect((ds.tokens['sizing.control.md']?.resolvedValue as { value: number }).value).toBeGreaterThanOrEqual(48);
   });
 
-  it('detects aesthetic Frankenstein clashes on the 6-Axis Harmony Matrix and suggests companions', () => {
-    const spec = createDefaultComposition('ticket', 'cozy-adventure');
-    spec.axes.frame = 'frame-gothic-filigree';
-    spec.axes.audio = 'audio-tactical-digital';
-
-    const warnings = evaluateHarmony(DEFAULT_REGISTRY, spec);
-    expect(warnings.length).toBeGreaterThanOrEqual(2);
-    expect(warnings[0]?.suggestion.length).toBeGreaterThan(5);
-  });
-
   it('transforms shapes, frames, springs, trauma, and synth warmth via the 5 Vibe Macros', () => {
-    const softSpec = createDefaultComposition('frost', 'action-rpg');
+    const softSpec = createTasteComposition();
     softSpec.vibeMacros = {
       sharpness: 0.1,
       ornamentDensity: 0.1,
@@ -241,7 +206,7 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
       juiceIntensity: 0.15,
       audioWarmth: 0.9,
     };
-    const sharpSpec = createDefaultComposition('frost', 'action-rpg');
+    const sharpSpec = createTasteComposition();
     sharpSpec.vibeMacros = {
       sharpness: 0.95,
       ornamentDensity: 0.9,
@@ -269,30 +234,12 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
     overlay.screens = screens;
     const customRegistry = mergeRegistryOverlay(DEFAULT_REGISTRY, overlay);
 
-    const spec = createDefaultComposition('graphite', 'action-rpg');
+    const spec = createTasteComposition();
     spec.selectedScreens = ['title-screen'];
     const report = validateProject(customRegistry, spec);
     expect(report.valid).toBe(false);
     expect(report.issues.some((i) => i.rule === 'zero-hardcoded-literal')).toBe(true);
     expect(report.issues[0]?.agentFixHint.length).toBeGreaterThan(10);
-  });
-
-  it('recommends matching themes & blueprints from Korean/English prompts and Taste Coordinates', () => {
-    const krDeck = recommendFromPrompt(
-      DEFAULT_REGISTRY,
-      '스팀덱에서 즐길 경쾌한 팝 아케이드 카드 덱빌딩 로그라이크'
-    );
-    expect(krDeck[0]?.theme.id).toBe('pop-arcade');
-    expect(krDeck[0]?.blueprint.id).toBe('deckbuilding-roguelike');
-    expect(krDeck[0]?.suggestedSpec.ergonomicsProfile).toBe('handheld-deck');
-
-    const cozyCoords = matchTasteCoordinates(DEFAULT_REGISTRY, {
-      softToSharp: -0.7,
-      minimalToOrnate: 0.4,
-      lightToWeighty: -0.2,
-      brightToDark: -0.9,
-    });
-    expect(cozyCoords[0]?.theme.id).toBe('ticket');
   });
 
   it('expands CompoundInstances without ID collision, applies stress fixtures, and builds ScreenFlowGraph', () => {
@@ -318,7 +265,7 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
     overlay.screens = createSampleProjectScreens();
     const merged = mergeRegistryOverlay(DEFAULT_REGISTRY, overlay);
 
-    const baseSpec = createDefaultComposition('graphite', 'action-rpg');
+    const baseSpec = createTasteComposition();
     baseSpec.selectedScreens = ['main-gameplay-hud'];
     const dsBefore = composeDesignSystem(merged, baseSpec);
 
@@ -400,7 +347,7 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
   });
 
   it('merges gdt-workspace overlays, rejects hardcoded literals in custom compounds, and traces expanded CompoundInstance tokens', () => {
-    const spec = createDefaultComposition('retro-pixel', 'puzzle-match');
+    const spec = createTasteComposition();
     const badCompound = {
       id: 'BadBanner',
       name: 'Hardcoded Banner',
@@ -443,7 +390,7 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
     const merged = mergeRegistryOverlay(DEFAULT_REGISTRY, overlay);
     expect(merged.compounds['CleanAlertBanner']).toBeDefined();
 
-    const ds = composeDesignSystem(merged, createDefaultComposition('retro-pixel', 'puzzle-match'));
+    const ds = composeDesignSystem(merged, createTasteComposition());
     const hudState = resolveScreenState(merged, 'main-gameplay-hud');
     const collectIds = (n: { id: string; children?: Array<{ id: string; children?: unknown[] }> }): string[] => [
       n.id,
@@ -767,7 +714,7 @@ describe('@gdt/core — Perceptual Color, Harmony, Validator & Feedback Engine',
     const overlay = createEmptyRegistryOverlay();
     overlay.screens = createSampleProjectScreens();
     const merged = mergeRegistryOverlay(DEFAULT_REGISTRY, overlay);
-    const spec = createDefaultComposition('graphite', 'action-rpg');
+    const spec = createTasteComposition();
     spec.selectedScreens = ['title-screen'];
     const ds = composeDesignSystem(merged, spec);
 

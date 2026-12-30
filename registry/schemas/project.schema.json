@@ -5,6 +5,7 @@
   "type": "object",
   "required": [
     "projectName",
+    "taste",
     "vibeMacros",
     "ergonomicsProfile",
     "localeScript",
@@ -12,19 +13,6 @@
     "inputGlyphMode",
     "selectedScreens",
     "tokenOverrides"
-  ],
-  "anyOf": [
-    {
-      "required": [
-        "taste"
-      ]
-    },
-    {
-      "required": [
-        "baseTheme",
-        "axes"
-      ]
-    }
   ],
   "properties": {
     "taste": {
@@ -229,69 +217,6 @@
     "projectName": {
       "type": "string",
       "minLength": 1
-    },
-    "blueprintId": {
-      "type": "string",
-      "enum": [
-        "action-rpg",
-        "deckbuilding-roguelike",
-        "tactical-srpg",
-        "rhythm-arcade",
-        "cozy-adventure",
-        "boomer-shooter",
-        "puzzle-match"
-      ]
-    },
-    "baseTheme": {
-      "type": "string",
-      "enum": [
-        "graphite",
-        "frost",
-        "ticket",
-        "iron-gothic",
-        "pop-arcade",
-        "celestial-ink",
-        "retro-pixel",
-        "cyber-chrome",
-        "royal-parchment",
-        "candy-casual",
-        "survival-industrial",
-        "minimal-nordic"
-      ]
-    },
-    "axes": {
-      "type": "object",
-      "required": [
-        "palette",
-        "frame",
-        "typography",
-        "motion",
-        "audio",
-        "domains"
-      ],
-      "properties": {
-        "palette": {
-          "type": "string"
-        },
-        "frame": {
-          "type": "string"
-        },
-        "typography": {
-          "type": "string"
-        },
-        "motion": {
-          "type": "string"
-        },
-        "audio": {
-          "type": "string"
-        },
-        "domains": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      }
     },
     "vibeMacros": {
       "type": "object",

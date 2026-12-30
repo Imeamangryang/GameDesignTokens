@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_REGISTRY, composeDesignSystem, createDefaultComposition } from '@gdt/core';
+import { DEFAULT_DESIGN_TASTE, DEFAULT_REGISTRY, composeDesignSystem, createTasteComposition } from '@gdt/core';
 import {
   MasterClock,
   bounceToDampingRatio,
@@ -25,7 +25,7 @@ describe('@gdt/director — Deterministic Time-Function Animation & MasterClock'
   });
 
   it('produces bit-identical particle & shake poses regardless of forward playback or backward scrubbing', () => {
-    const ds = composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition('graphite', 'action-rpg'));
+    const ds = composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition());
     const crit = DEFAULT_REGISTRY.recipes['ui.impactConfirm']!;
 
     const clock = new MasterClock(ds);
@@ -51,8 +51,8 @@ describe('@gdt/director — Deterministic Time-Function Animation & MasterClock'
     expect(hitstopFrame.activePhase).toBe('hitstop');
   });
 
-  it('quantizes coordinates and scale steps cleanly when motion.stepped.default is active (retro-pixel theme)', () => {
-    const retroSpec = createDefaultComposition('retro-pixel', 'puzzle-match');
+  it('quantizes coordinates and scale steps cleanly when motion.stepped.default is active (pixel-art taste)', () => {
+    const retroSpec = { ...createTasteComposition(), taste: { ...DEFAULT_DESIGN_TASTE, motionSteps: 8 } };
     const retroDs = composeDesignSystem(DEFAULT_REGISTRY, retroSpec);
     const steppedToken = retroDs.tokens['motion.stepped.default']?.resolvedValue as {
       pixelSnap: number;

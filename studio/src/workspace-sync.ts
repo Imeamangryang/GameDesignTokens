@@ -7,7 +7,6 @@
 import {
   createEmptyDraftSession,
   createTasteComposition,
-  DEFAULT_REGISTRY,
   createEmptyFeedbackDoc,
   createEmptyRegistryOverlay,
 } from '@gdt/core';
@@ -107,14 +106,6 @@ export function markOnboardingCompleted(): void {
   }
 }
 
-function ensureLegacyDomains(project: ProjectCompositionSpec): void {
-  if (!project.axes || project.taste) return;
-  const builtInDomains = Object.values(DEFAULT_REGISTRY.axes)
-    .filter(({ axis }) => axis === 'domain')
-    .map(({ id }) => id);
-  project.axes.domains = [...new Set([...(project.axes.domains ?? []), ...builtInDomains])];
-}
-
 export async function loadWorkspaceState(): Promise<WorkspaceLoadResult> {
   const isDesktopApp = Boolean(typeof window !== 'undefined' && window.gdtDesktop?.isDesktop);
   const fallbackProject = createTasteComposition();
@@ -146,7 +137,6 @@ export async function loadWorkspaceState(): Promise<WorkspaceLoadResult> {
       if (json.localMode) {
         const hasExistingProject = Boolean(json.hasExistingProject ?? json.project);
         const proj = json.project ?? fallbackProject;
-        ensureLegacyDomains(proj);
         return {
           localMode: true,
           isDesktopApp,
@@ -176,7 +166,6 @@ export async function loadWorkspaceState(): Promise<WorkspaceLoadResult> {
     const rawP = localStorage.getItem(LS_PROJECT_KEY);
     if (rawP) {
       lsProj = JSON.parse(rawP) as ProjectCompositionSpec;
-      ensureLegacyDomains(lsProj);
       hasLsProj = true;
     }
     const rawF = localStorage.getItem(LS_FEEDBACK_KEY);

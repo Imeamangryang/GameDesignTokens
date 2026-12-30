@@ -1,5 +1,5 @@
 import type { ScreenSpec } from '@gdt/schema';
-import { DEFAULT_REGISTRY, composeDesignSystem, createDefaultComposition } from '@gdt/core';
+import { DEFAULT_REGISTRY, composeDesignSystem, createTasteComposition } from '@gdt/core';
 import { describe, expect, it } from 'vitest';
 import { buildCustomScreenSrcdoc, computeCustomScreenSourceSig, renderScreenStageHtml } from '../index.js';
 
@@ -11,7 +11,7 @@ const spec = {
   root: { id: 'r', kind: 'SafeZone' },
 } as unknown as ScreenSpec;
 const ctx = {
-  ds: composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition()),
+  ds: composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition()),
   frame: null,
   screen: { spec, activeActId: 'default', fixtureVariant: 'standard' as const, root: spec.root, boundData: {} },
 };

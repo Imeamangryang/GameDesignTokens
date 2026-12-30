@@ -1,12 +1,11 @@
 /**
- * @gdt/core — 6-Axis Harmony Composer, Alias Resolver, and 5 Vibe Macro Engine
+ * @gdt/core — Token Composer, Alias Resolver, and 5 Vibe Macro Engine
  */
 
 import {
   DEFAULT_VIBE_MACROS,
   isTokenNode,
   isTokenRef,
-  type AxisPreset,
   type CompiledColor,
   type DualEncodedSemanticValue,
   type DurationValue,
@@ -15,12 +14,10 @@ import {
   type GameShapeValue,
   type GameSurfaceValue,
   type GdtRegistry,
-  type HarmonyWarning,
   type MotionClipValue,
   type MotionLoopValue,
   type MotionPhaseValue,
   type OklchColorValue,
-  type PresetAxisKind,
   type ProjectCompositionSpec,
   type ScriptTypographyProfile,
   type SpringPhysicsValue,
@@ -56,7 +53,6 @@ export interface ResolvedDesignSystem {
   synthPatch: SynthPatchSpec;
   ergonomics: ErgonomicsProfile;
   scriptProfile: ScriptTypographyProfile;
-  harmonyWarnings: HarmonyWarning[];
 }
 
 function cloneDeep<T>(val: T): T {
@@ -89,60 +85,6 @@ function flattenTokenTree(tree: TokenTree, prefix = '', out: Record<string, Toke
     }
   }
   return out;
-}
-
-/** Evaluates aesthetic harmony across all selected axes to prevent "Frankenstein" combinations */
-export function evaluateHarmony(registry: GdtRegistry, spec: ProjectCompositionSpec): HarmonyWarning[] {
-  const warnings: HarmonyWarning[] = [];
-  if (!spec.axes || spec.taste) return warnings;
-  const selectedPresets: Array<{ axis: PresetAxisKind; preset: AxisPreset }> = [];
-
-  const mainAxes: Array<Exclude<PresetAxisKind, 'domain'>> = [
-    'palette',
-    'frame',
-    'typography',
-    'motion',
-    'audio',
-  ];
-  for (const axis of mainAxes) {
-    const id = spec.axes[axis];
-    const preset = registry.axes[id];
-    if (preset) selectedPresets.push({ axis, preset });
-  }
-  for (const domainId of spec.axes.domains) {
-    const preset = registry.axes[domainId];
-    if (preset) selectedPresets.push({ axis: 'domain', preset });
-  }
-
-  for (let i = 0; i < selectedPresets.length; i++) {
-    for (let j = i + 1; j < selectedPresets.length; j++) {
-      const a = selectedPresets[i];
-      const b = selectedPresets[j];
-      const aConflictsB = a.preset.conflictTags.filter((t) => b.preset.tags.includes(t));
-      const bConflictsA = b.preset.conflictTags.filter((t) => a.preset.tags.includes(t));
-      const clashes = [...new Set([...aConflictsB, ...bConflictsA])];
-
-      if (clashes.length > 0) {
-        const companionId =
-          a.preset.suggestedCompanions?.[b.axis as Exclude<PresetAxisKind, 'domain'>] ??
-          b.preset.suggestedCompanions?.[a.axis as Exclude<PresetAxisKind, 'domain'>];
-        const companionName = companionId ? registry.axes[companionId]?.name ?? companionId : undefined;
-
-        warnings.push({
-          severity: 'clash',
-          axisA: a.axis,
-          presetA: a.preset.id,
-          axisB: b.axis,
-          presetB: b.preset.id,
-          reason: `'${a.preset.name}'(${a.axis})와 '${b.preset.name}'(${b.axis}) 사이에 감성 충돌 태그(${clashes.join(', ')})가 감지되었습니다.`,
-          suggestion: companionName
-            ? `조화도를 높이려면 '${companionName}' 프리셋으로 교체를 권장합니다.`
-            : `Vibe 매크로(예리함/장식 밀도/음향 온도)를 조정하여 중간 톤을 맞춰보세요.`,
-        });
-      }
-    }
-  }
-  return warnings;
 }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -297,23 +239,6 @@ function applyAudioWarmthMacro(patch: SynthPatchSpec, audioWarmth: number): Synt
   return out;
 }
 
-const STYLE_AXES = ['palette', 'frame', 'typography', 'motion', 'audio'] as const;
-
-function readLegacyTokens(registry: GdtRegistry, spec: ProjectCompositionSpec): Record<string, TokenNode> {
-  const tree: TokenTree = {};
-  const theme = registry.themes[spec.baseTheme ?? ''];
-  for (const axis of STYLE_AXES) {
-    const id = spec.axes?.[axis] || theme?.defaultAxes[axis];
-    if (id) mergeTokenTrees(tree, registry.axes[id]?.tokens);
-  }
-  mergeTokenTrees(tree, theme?.signatureTokens);
-  return flattenTokenTree(tree);
-}
-
-function readLegacyPatch(registry: GdtRegistry, spec: ProjectCompositionSpec): SynthPatchSpec {
-  return registry.axes[spec.axes?.audio ?? '']?.synthPatch ?? Object.values(registry.synthPatches)[0];
-}
-
 /** Lays flat path -> value deltas (e.g. {"color.accent.primary": {l: 0.7, c: 0.18, h: 30}}) over the tokens below */
 function applyTokenLayer(flatNodes: Record<string, TokenNode>, layer: Record<string, unknown> = {}): void {
   for (const [path, value] of Object.entries(layer)) {
@@ -331,18 +256,8 @@ function applyTokenLayer(flatNodes: Record<string, TokenNode>, layer: Record<str
 function readBaseNodes(registry: GdtRegistry, spec: ProjectCompositionSpec): Record<string, TokenNode> {
   const foundation: TokenTree = {};
   mergeTokenTrees(foundation, registry.coreTokens);
-  const legacy = Boolean(spec.axes && !spec.taste);
-  const domainIds = legacy
-    ? spec.axes?.domains ?? []
-    : Object.values(registry.axes).filter((axis) => axis.axis === 'domain').map((axis) => axis.id);
-  for (const id of domainIds) mergeTokenTrees(foundation, registry.axes[id]?.tokens);
-
   const flatNodes = flattenTokenTree(foundation);
-  if (legacy) {
-    Object.assign(flatNodes, readLegacyTokens(registry, spec));
-  } else {
-    applyDesignTaste(flatNodes, { ...DEFAULT_DESIGN_TASTE, ...spec.taste });
-  }
+  applyDesignTaste(flatNodes, { ...DEFAULT_DESIGN_TASTE, ...spec.taste });
 
   applyTokenLayer(flatNodes, spec.authoredDesign?.tokens);
   return flatNodes;
@@ -369,7 +284,6 @@ export function composeDesignSystem(
   registry: GdtRegistry,
   spec: ProjectCompositionSpec
 ): ResolvedDesignSystem {
-  const legacy = Boolean(spec.axes && !spec.taste);
   const flatNodes = readBaseNodes(registry, spec);
   const tokenEdits = editsOver(flatNodes, spec.tokenOverrides);
   applyTokenLayer(flatNodes, spec.tokenOverrides);
@@ -519,15 +433,12 @@ export function composeDesignSystem(
     }
   }
 
-  const rawPatch = legacy
-    ? readLegacyPatch(registry, spec)
-    : synthesizeTastePatch({
-        ...DEFAULT_DESIGN_TASTE,
-        ...spec.taste,
-        soundMaterial: spec.taste?.soundMaterial,
-      });
+  const rawPatch = synthesizeTastePatch({
+    ...DEFAULT_DESIGN_TASTE,
+    ...spec.taste,
+    soundMaterial: spec.taste?.soundMaterial,
+  });
   const synthPatch = applyAudioWarmthMacro(rawPatch, spec.vibeMacros.audioWarmth);
-  const harmonyWarnings = evaluateHarmony(registry, spec);
 
   return {
     spec: cloneDeep(spec),
@@ -537,6 +448,5 @@ export function composeDesignSystem(
     synthPatch,
     ergonomics,
     scriptProfile,
-    harmonyWarnings,
   };
 }

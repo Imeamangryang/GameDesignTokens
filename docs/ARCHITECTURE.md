@@ -1,7 +1,7 @@
 # Game Design Tokens — 핵심 시스템 상세 설계서 (Core-First Architecture v4)
 
 > **설계의 알파이자 오메가 (Core Focus)**
-> 본 프로젝트의 본질은 특정 게임 엔진 변환기가 아니다. **① 고품질 게임 디자인·연출 토큰**, **② 직관적인 취향 탐색과 프리셋 조합**, **③ 웹 대시보드 냄새가 나지 않는 ‘진짜 게임다운’ 인터랙티브 화면 목업 구성**, **④ 동적 연출까지 찰나 단위로 짚어내는 시공간 피드백 루프**, **⑤ GUI 안팎에서 AI 에이전트가 디자인 의도를 완벽히 이해해 커스텀하고 외부로 즉시 가져다 쓰는 생태계(Skill · MCP · CLI)** — 이 5가지 핵심 경험의 완성도가 프로젝트의 전부다.
+> 본 프로젝트의 본질은 특정 게임 엔진 변환기가 아니다. **① 고품질 게임 디자인·연출 토큰**, **② 시안을 보고 고르는 직관적인 취향 결정**, **③ 웹 대시보드 냄새가 나지 않는 ‘진짜 게임다운’ 인터랙티브 화면 목업 구성**, **④ 동적 연출까지 찰나 단위로 짚어내는 시공간 피드백 루프**, **⑤ GUI 안팎에서 AI 에이전트가 디자인 의도를 완벽히 이해해 커스텀하고 외부로 즉시 가져다 쓰는 생태계(Skill · MCP · CLI)** — 이 5가지 핵심 경험의 완성도가 프로젝트의 전부다.
 > *(범위 결정 2026-12-20: Unreal·Godot·Unity 등 **엔진 어댑터는 만들지 않는다.** GDT의 출력 끝은 목업을 다른 사람·다른 엔진에서 다시 만들 수 있게 하는 **엔진 중립 구현 가이드**다. 엔진 문법의 토큰 파일은 값을 옮겨 적기 위한 참고 파일로만 둔다. 근거는 1.6절.)*
 
 ---
@@ -14,10 +14,9 @@
 - **문제 진단**:
   - 디자이너가 아닌 개발자·기획자에게 6개 축과 수백 개 수치 슬라이더(`OKLCH chroma`, `dampingRatio` 등)만 던져주면 전문 용어 장벽에 막히거나, *‘수첩 바느질 프레임 + 네온 사이버펑크 색 + 8비트 칩튠 음향 + 느린 유리 모션’* 같은 부조화(Frankenstein) 시안을 만들어 놓고 품질에 실망하게 된다.
   - 반대로 완성된 테마 5개만 고르게 하면 모든 사용자의 UI가 똑같은 복제판처럼 보이게 된다.
-- **해결 아키텍처 — 3단계 취향 발견 & 조화 잠금(Harmony Guardrail)**:
-  1. **시각·청각 비교 기반 취향 탐색기 (Visual A/B Taste Finder)**: 전문 용어 대신 실제 미니 게임 장면을 보며 직관적 감성 축(*날카로운 전술 ↔ 포근한 수공예*, *절제된 미니멀 ↔ 화려한 장식*, *가볍고 경쾌한 타격 ↔ 묵직한 역경직*, *어두운 몰입 ↔ 밝고 선명함*)을 고르면 최적의 시작 조합을 추천한다.
+- **해결 아키텍처 — 시안에서 토큰으로**:
+  1. **시안 비교**: 프리셋을 조합하는 대신, AI가 게임 설명과 참고 이미지로 만든 시안 4개를 보고 고른다. 고른 모습에서 토큰과 부품을 만든다.
   2. **의미 기반 감성 매크로 슬라이더 (Vibe Macros)**: 개별 토큰 50개를 직접 만지기 전에 **`예리함(Sharpness)`**, **`장식 밀도(Ornamentation)`**, **`타격 무게감(Impact Weight)`**, **`연출 화려함(Juice Level)`**, **`음향 온도(Warm ↔ Crisp)`** 같은 고수준 매크로 노브를 조작하면 연관된 10~20개 하위 토큰이 수학적 비례를 유지하며 한꺼번에 조율된다(세부 토큰 직접 편집도 언제든 열림).
-  3. **프리셋 조화도 규칙 (`Harmony Matrix`)**: 축별 프리셋마다 호환 태그와 자동 보정 규칙을 내장하여, 어울리지 않는 조합 선택 시 경고를 띄우거나 연결 토큰(예: 픽셀 프레임 선택 시 폰트·모션 스텝 자동 스냅 제안)을 자연스럽게 맞춰준다.
 
 ---
 
@@ -61,10 +60,8 @@
 ### 1.5 [외부 AI 에이전트 활용의 함정] "토큰 JSON만 던져주면 AI는 ‘언제·왜·어떻게’ 써야 할지 몰라 평범한 UI를 짠다"
 - **문제 진단**:
   - Patch.gg 스타일로 GUI 없이 Skill이나 MCP로 가져다 쓸 때, 단순히 토큰 키-값 목록만 반환하면 외부 에이전트는 **디자인 의도(Design Intent), 장르별 문법, 상태 전이 규칙**을 몰라 정적인 껍데기만 구현하고 상호작용(포커스 이동, 불가 흔들림, 홀드 확정, 사운드 위계)의 70%를 빼먹는다.
-- **해결 아키텍처 — ‘장르 블루프린트 & 디자인 플레이북’ + ‘행동 계약서(Behavioral Contract)’**:
-  1. **장르별 스타터 블루프린트 (`registry/blueprints/`)**: 액션 RPG, 덱빌딩 로그라이크, 전술 SRPG, 수집형, 캐주얼/퍼즐, 리듬/아케이드, 코지 시뮬레이션 등 장르별로 **권장 화면 세트 + 화면 흐름도 + 정보 밀도/시선 위계 규칙 + 필수 상황 연출 목록 + 흔한 AI 디자인 실수(Anti-Patterns)**를 에이전트 친화적 지식으로 패키징한다.
-  2. **자연어 분위기 매칭 엔진 (`gdt match` / MCP `recommend_style`)**: 외부 에이전트가 게임 설명(*"묵직한 다크 판타지 덱빌딩, 양피지와 주조 금속 질감, 패드 조작 중심"*)을 넘기면 조화도가 검증된 프리셋 조합과 커스텀 가이드를 즉시 합성해 반환한다.
-  3. **자기완결적 구현 가이드 (`design-handoff/guide/`)**: 외부 에이전트나 사람이 어떤 환경(웹 프로토타입, 자체 엔진, Godot, Unity, Unreal 등)으로 구현하든 정적 외형뿐 아니라 **행동표(입력 → 조건 → 결과 → 소리·알림 → 포커스)·4대 확인·컨트롤 기본 동작·예외 상태(빈 값/오버플로)·연출 타임라인·검수 판정표**가 들어 있는 화면별 가이드를 건네받는다.
+- **해결 아키텍처 — ‘행동 계약서(Behavioral Contract)’**:
+  1. **자기완결적 구현 가이드 (`design-handoff/guide/`)**: 외부 에이전트나 사람이 어떤 환경(웹 프로토타입, 자체 엔진, Godot, Unity, Unreal 등)으로 구현하든 정적 외형뿐 아니라 **행동표(입력 → 조건 → 결과 → 소리·알림 → 포커스)·4대 확인·컨트롤 기본 동작·예외 상태(빈 값/오버플로)·연출 타임라인·검수 판정표**가 들어 있는 화면별 가이드를 건네받는다.
 
 ---
 
@@ -89,14 +86,13 @@
 ```mermaid
 flowchart TD
     subgraph Pillars["핵심 코어 자산 (Registry & Design Intelligence)"]
-        B["Genre Blueprints & Playbooks<br/>(장르별 화면 구성 · 위계 규칙 · 안티패턴)"]
-        T["6-Axis Harmony Presets & Tokens<br/>(OKLCH 색 · 조형/장식 · 스프링 물리 · 3층 신스 · 인체공학)"]
+        T["Design Tokens<br/>(OKLCH 색 · 조형/장식 · 스프링 물리 · 3층 신스 · 인체공학)"]
         R["Universal Game Juice & Situation Recipes<br/>(전투 · 보상 · 카드 · 리듬 · 내러티브 멀티트랙 안무)"]
         M["Game-Native Screen Topologies & Fixtures<br/>(패널 · 부채꼴 · 원형 휠 · 노드맵 · 월드 투영 + 스트레스 데이터)"]
     end
 
     subgraph Engine["Isomorphic Headless Core (`@gdt/core` + `@gdt/director`)"]
-        Comp["Taste Matcher & Harmony Composer<br/>(취향 탐색 · Vibe 매크로 · 프리셋 합성)"]
+        Comp["Token Composer<br/>(시안의 taste · 작성된 토큰 · Vibe 매크로 · 직접 고친 값 합성)"]
         Scaf["Screen & Flow Scaffolder<br/>(화면 흐름 그래프 조립 · 커스텀 복합 부품)"]
         Clock["Deterministic MasterClock<br/>(시드 고정 파티클 · 스프링 · 오디오 무타이머 평가)"]
         Lint["10-Rule Guardrail Validator<br/>(하드코딩 차단 · 대비/색각 · 감각 위계 · 오버플로 검사)"]
@@ -134,7 +130,7 @@ flowchart TD
 ### 3.1 디자인 토큰 & 감성 매크로 규격 (`@gdt/schema`)
 - **과학적 기반 + 직관적 조작의 결합**:
   - 내부 색 연산은 **OKLCH 지각 균일 색공간**을 사용하여 어떤 테마나 AI 커스텀에서도 등급·속성·상태 색의 명도 대비와 색각 보정(`ΔE_OK` 거리 보장 + 아이콘/패턴 이중 부호화)이 깨지지 않는다.
-  - 사용자와 AI 앞단에는 **5대 Vibe Macro (`sharpness`, `ornamentDensity`, `motionWeight`, `juiceIntensity`, `audioWarmth`)**와 **조화 검증 프리셋 축 (`Palette`, `Frame & Ornament`, `Typography`, `Motion & Physics`, `Synth Audio`, `Form-Factor Ergonomics`)**을 노출하여 실패 없는 취향 구성을 보장한다.
+  - 사용자와 AI 앞단에는 **5대 Vibe Macro (`sharpness`, `ornamentDensity`, `motionWeight`, `juiceIntensity`, `audioWarmth`)**를 노출하고, 개별 토큰도 직접 고칠 수 있게 한다.
 - **값은 토큰, 구조는 정의**:
   - 레시피·클립·화면은 무엇이 어떤 순서로 있는지를 적은 **정의**이고, 그 안의 시간·커브·색·시차는 모두 **토큰 참조**다. 테마를 바꾸면 구조는 그대로 두고 값만 바뀐다.
   - 움직임은 두 층이다. **클립**(`motion.clip.*`, 속성별 `tracks`)은 여러 화면이 함께 쓰는 동작 하나이고, **레시피**(`SituationRecipe`)는 클립에 효과와 소리를 묶는다. `@gdt/core`가 합성할 때 클립을 키프레임으로 굽고, `resolveRecipeTiming`이 레시피 시간을 테마 값으로 계산한다. 작성 규칙은 [`conventions.md` 5절](conventions.md)에 있다.
@@ -176,8 +172,7 @@ flowchart TD
   - `gdt drafts / refine / pick / screens / make / revise / show`는 페이지의 버튼과 같은 함수를 실행한다. 그래서 말로 하든 눌러서 하든 결과가 같다.
   - 서버(`studio/electron/studio-server.cjs`)는 이 컴퓨터에서 온 요청만 받는다. 작업 대기열은 `chat-agent.cjs`가 맡고, 서버와 대기열은 시안이나 화면의 내용을 모른다.
 - **GUI 없이도 100% 동일한 파워 (`Patch.gg` 스타일 Agent-First)**:
-  - `gdt recommend "<게임 분위기·장르 설명>"`: 시안 대신 준비된 프리셋으로 시작할 때 쓰는 장르 블루프린트 및 조화 프리셋 조합 추천.
-  - `gdt compose` / `gdt tweak`: 베이스 테마·축·Vibe 매크로·세부 토큰 합성 및 수정.
+  - `gdt tweak` / `gdt set-token`: Vibe 매크로와 개별 토큰 수정.
   - `gdt scaffold`: 선택한 화면 세트 및 `FlowGraph` 목업 생성.
   - `gdt screen <id>`: 계획한 화면의 시작 파일 생성, 또는 기존 화면의 경로와 검사 결과 출력.
   - `gdt html`: 모든 `screens/*.html`의 토큰 갱신과 검사. 오류가 있으면 종료 코드 1. 다른 페이지는 만들지 않는다.
@@ -194,17 +189,14 @@ flowchart TD
 ```text
 GameDesignTokens/
 ├── registry/                      # 플랫폼 중립 디자인·연출 지식 원본
-│   ├── blueprints/                # 장르별 추천 화면 구성, 디자인 플레이북, 안티패턴 가이드
 │   ├── core/                      # OKLCH 색 체계, Vibe 매크로 매핑, 인체공학·다국어 프로필, 손맛·신스 기본값
-│   ├── axes/                      # 6축 조화 프리셋 (palette, frame, typography, motion, audio, domain)
-│   ├── themes/                    # 다양한 감성의 고완성도 아키타입 시안 (Tactical, Glass, Craft-Ticket, Dark-Fantasy, Pop-Arcade 등)
 │   ├── recipes/                   # 전 장르 고퀄리티 상황 연출 카탈로그 (core, combat, loot, card, rhythm, world)
 │   ├── primitives/                # 게임 네이티브 토폴로지 & 표준 부품 규약
 │   └── screens/                   # 대표 게임 화면 AST 템플릿 + 스트레스 Fixtures
 │
 ├── packages/
 │   ├── schema/                    # 전체 데이터·토폴로지·레시피·피드백 TypeScript 타입 & 스키마 (@gdt/schema)
-│   ├── core/                      # 취향 매칭, Vibe 매크로·프리셋 합성, 참조 해결, Zero-Literal 린터, 피드백 엔진 (@gdt/core)
+│   ├── core/                      # 토큰 합성, Vibe 매크로, 참조 해결, Zero-Literal 린터, 피드백 엔진 (@gdt/core)
 │   ├── director/                  # 결정론적 MasterClock, 스프링 물리, 시드 파티클, Trauma, 타임라인 스크러버 (@gdt/director)
 │   ├── renderer-web/              # 게임 토폴로지·벡터 장식 렌더러 + Canvas/WebGL 이펙트 + 3층 WebAudio 신스 (@gdt/renderer-web)
 │   ├── workspace/                 # 화면 HTML 파일의 형식 · 읽기 · 저장 · 토큰 갱신 · 충돌 보관 (@gdt/workspace)
@@ -214,11 +206,8 @@ GameDesignTokens/
 │
 ├── studio/                        # 웹(GitHub Pages) & 데스크탑(Electron) 공용 스튜디오
 │   ├── src/
-│   │   ├── taste-finder/          # A/B 감성 탐색기 · Vibe 매크로 · 6축 조화 조합기
-│   │   ├── mockup-stage/          # 게임 화면 & FlowGraph 캔버스 · 동적 인게임 배경 · Fixture 스트레스 바
-│   │   ├── juice-lab/             # 전 장르 상황 연출 시연기 & 4단 안무 타임라인 뷰
-│   │   ├── feedback-mode/         # 즉시 정지 · 구간 스크러버 · 트랙 피커 · Before/After 리플레이 승인기
-│   │   └── agent-bridge/          # 로컬 파일 실시간 감시(Hot-Reload) & 에이전트 명령/핸드오프 패널
+│   │   ├── app/                   # 화면 전환 · 상태 · AI 작업 연결
+│   │   └── features/              # taste(시안) · playground(부품) · tokens · screen-viewer(목업) · feedback · assets
 │   └── electron/                  # 로컬 워크스페이스 직접 열기·저장·파일 감시 데스크탑 래퍼
 │
 └── skills/
@@ -226,9 +215,9 @@ GameDesignTokens/
 ```
 
 ### 구현 로드맵 (본질 가치 최우선 순서)
-1. **Step 1 — `@gdt/schema` & `@gdt/core` 구축**: OKLCH 색 연산, Vibe 매크로 & 조화 가드레일 합성기, Zero-Literal 10대 검증기, 시공간 피드백 데이터 엔진 완성.
-2. **Step 2 — 고밀도 범용 `registry/` 구축**: 장르 블루프린트, 대조적인 다채로운 아키타입 테마 시안들, 3레이어 신스 패치, 전 장르 상황 레시피, 게임 네이티브 토폴로지 기반 대표 화면 세트 및 스트레스 Fixtures 구축.
+1. **Step 1 — `@gdt/schema` & `@gdt/core` 구축**: OKLCH 색 연산, Vibe 매크로 합성기, Zero-Literal 10대 검증기, 시공간 피드백 데이터 엔진 완성.
+2. **Step 2 — 고밀도 범용 `registry/` 구축**: 전 장르 상황 레시피, 게임 네이티브 토폴로지 기반 대표 화면 세트 및 스트레스 Fixtures 구축.
 3. **Step 3 — 결정론적 `@gdt/director` & `@gdt/renderer-web` 구축**: 파라메트릭 벡터 프레임·장식, 게임 토폴로지(`ArcFan`, `RadialWheel` 등), 시드 파티클·스프링·셰이더 FX, 3레이어 WebAudio 신스를 `MasterClock` 위에서 1ms 스크러빙 가능하게 완성.
-4. **Step 4 — `studio` (Web + Electron 데스크탑) 완성**: 취향 탐색기 & Vibe 매크로, 동적 인게임 배경 위 화면 흐름(`FlowGraph`) 목업 스테이지, **연출 정지·구간 지정·Before/After 비교 피드백 모드**, 로컬 파일 Hot-Reload 완성.
-5. **Step 5 — `@gdt/cli`, `skills/`, `@gdt/mcp`, `@gdt/handoff` 완성**: 스튜디오 없이도 에이전트가 자연어로 취향 추천 → 토큰/목업 구성 → 가드레일 자가검증 → 피드백 반영 → 구현 가이드 핸드오프까지 수행하는 에이전트 생태계 완성.
+4. **Step 4 — `studio` (Web + Electron 데스크탑) 완성**: 시안 고르기, 동적 인게임 배경 위 화면 흐름(`FlowGraph`) 목업 스테이지, **연출 정지·구간 지정·Before/After 비교 피드백 모드**, 로컬 파일 Hot-Reload 완성.
+5. **Step 5 — `@gdt/cli`, `skills/`, `@gdt/mcp`, `@gdt/handoff` 완성**: 스튜디오 없이도 에이전트가 시안 → 토큰/목업 구성 → 가드레일 자가검증 → 피드백 반영 → 구현 가이드 핸드오프까지 수행하는 에이전트 생태계 완성.
 6. **Step 6 — 구현 가이드 고도화 (엔진 어댑터 대신)**: 행동 계약·토큰 성숙도·검수 판정표를 실제 목업에 적용하며 보강한다. 엔진별 어댑터는 범위 밖이다.

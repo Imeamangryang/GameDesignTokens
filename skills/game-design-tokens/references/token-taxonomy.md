@@ -1,29 +1,10 @@
-# Token Taxonomy & 6-Axis Composition Reference
+# Token Taxonomy Reference
 
-Themes, axes and blueprints are ready-made presets for a project that starts from them instead of from drafts: `gdt recommend "<game>" [--apply]`, `gdt compose --theme <id> --blueprint <id>`, `gdt list themes|axes|blueprints`. `recommend --apply` and `compose` **replace** the project's composition. `gdt tweak` adjusts the vibe macros.
+A project's tokens come from the draft the user confirms (`taste` and `authoredDesign` in `gdt.project.json`). `gdt tweak` adjusts the vibe macros and `gdt set-token` a single token.
 
-## 1. 7 Archetype Themes (`registry.themes`)
-| Theme ID | Aesthetic Direction | Signature Motion & Audio |
-| :--- | :--- | :--- |
-| `graphite` | Tactical Sci-Fi / Precision HUD | Crisp critical-damped springs, clean digital telemetry clicks |
-| `frost` | Ethereal Crystal / Astral RPG | Glass resonance, airy shimmer harmonic synth |
-| `ticket` | Cozy Tactile / Paper & Wood | Warm parchment palette, soft organic bounce, wood/paper foley synth |
-| `iron-gothic` | Grimdark Relic / Souls-like | Heavy wrought-iron frames, weighty inertia, deep metallic sub-thuds |
-| `pop-arcade` | High-Contrast Stylistic / Deckbuilder | Skewed chamfered plates, snappy overshoot springs, punchy arcade synth |
-| `celestial-ink` | Eastern Mythic / Ink & Jade | Brush-calligraphy accents, fluid silk motion, pentatonic bell harmonics |
-| `retro-pixel` | 16-Bit Pixel Crisp / CRT Handheld | Integer pixel borders, `motion.stepped` (`pixelSnap: 2`, `scaleSteps: 8`), 8-bit chiptune pulse |
+## 1. Motion Clips & Recipes
 
-## 2. 6 Orthogonal Axes (`axes` in `gdt.project.json`)
-1. `palette`: Color mood & perceptual OKLCH contrast (`obsidian-amber`, `glacier-cyan`, `parchment-ink`, `crimson-iron`, `neon-pop`, `jade-gold`, `gb-pocket-olive`, ...)
-2. `silhouette`: Corner geometry (`sharp-chamfer`, `rounded-tactile`, `skewed-arcade`, `notched-tech`, `pixel-stepped`, ...)
-3. `ornament`: Frame craft (`minimal-hairline`, `double-filigree`, `riveted-plate`, `stitched-cloth`, `ink-brush`, `pixel-dither`, ...)
-4. `typography`: Font & numeral tabular discipline (`tech-grotesk`, `serif-mythic`, `rounded-friendly`, `condensed-arcade`, `pixel-bitmap`, ...)
-5. `motion`: Physics feel (`crisp-tactical`, `spring-arcade`, `heavy-relic`, `floaty-ethereal`, `stepped-12fps`, `stepped-24fps`, ...)
-6. `sound`: Procedural 3-layer WebAudio synth patch (`cyber-chirp`, `crystal-bell`, `paper-wood`, `iron-anvil`, `arcade-pop`, `jade-chime`, `retro-chip-8bit`)
-
-## 3. Motion Clips & Recipes
-
-Values are tokens; structure is a definition that references tokens. Pick by purpose, not by look. Clips and newer recipes carry a `usage` note: when to use it, when not to, and what happens on interruption. Authoring format and rules: `docs/conventions.md` section 5. Durations below are foundation values; themes change them.
+Values are tokens; structure is a definition that references tokens. Pick by purpose, not by look. Clips and newer recipes carry a `usage` note: when to use it, when not to, and what happens on interruption. Authoring format and rules: `docs/conventions.md` section 5. Durations below are foundation values; the project's taste and macros change them.
 
 ### Clips (`motion.clip.*`)
 | Clip | ms | Use when |
@@ -67,7 +48,7 @@ Values are tokens; structure is a definition that references tokens. Pick by pur
 | `flow.transition.shutter` | Moving between screens |
 | `dialog.typewriter` | Text printed over time |
 
-## 4. Component Styles (`component.*`)
+## 2. Component Styles (`component.*`)
 How a common part looks in each state, written only as token references. Rules and format: `docs/conventions.md` section 5.
 
 | Path | Class for custom HTML | Use for |
@@ -82,7 +63,7 @@ How a common part looks in each state, written only as token references. Rules a
 | `component.toggle` | `.gdt-c-toggle` | On is `selected`, off is `normal` |
 | `component.slider` | `.gdt-c-slider` | `background` is the track, `accentColor` the fill |
 
-## 5. Fine-Grained Token Overrides (`tokenOverrides`)
+## 3. Fine-Grained Token Overrides (`tokenOverrides`)
 When the 5 Vibe Macros (`sharpness`, `ornament`, `weight`, `juice`, `warmth`) need surgical per-token refinement, override individual token paths without breaking references:
 
 ```bash
@@ -92,6 +73,6 @@ node packages/cli/dist/gdt.mjs set-token color.accent.primary '{"l":0.76,"c":0.1
 # Override a spring physics token
 node packages/cli/dist/gdt.mjs set-token motion.spring.snappy '{"stiffness":460,"damping":24,"mass":0.9}'
 
-# Reset a token override back to theme+macro computed value
+# Reset a token override back to the computed value
 node packages/cli/dist/gdt.mjs set-token --reset color.accent.primary
 ```

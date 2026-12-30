@@ -4,7 +4,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  createDefaultComposition,
+  createTasteComposition,
   materializeDraftSelectionToProject,
   synthesizeConceptDrafts,
 } from '@gdt/core';
@@ -213,7 +213,7 @@ describe('Stage 01 UI visual grammar pipeline helpers (ai-bridge.cjs)', () => {
   });
 
   it('persists UiStyleContract onto project.conceptStyleReference during materializeDraftSelectionToProject', () => {
-    const baseSpec = createDefaultComposition('graphite', 'action-rpg', 'StyleContractTest');
+    const baseSpec = createTasteComposition('StyleContractTest');
     const drafts = synthesizeConceptDrafts({ prompt: '글로시 캐주얼 베벨 UI', references: [], round: 1 });
     const firstId = drafts[0]!.id;
     const contract: UiStyleContract = {

@@ -1,7 +1,7 @@
 import {
   addFeedbackItem,
   composeDesignSystem,
-  createDefaultComposition,
+  createTasteComposition,
   createEmptyFeedbackDoc,
   DEFAULT_REGISTRY,
 } from '@gdt/core';
@@ -42,7 +42,7 @@ describe('picture area', () => {
 });
 
 describe('panels', () => {
-  const ds = composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition('graphite', 'action-rpg', 'Test'));
+  const ds = composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition('Test'));
 
   it('escapes memo text and says why a picture is missing', () => {
     const doc = createEmptyFeedbackDoc('Test');

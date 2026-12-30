@@ -4,7 +4,7 @@ import {
   auditTokenMaturity,
   cloneDefaultRegistry,
   composeDesignSystem,
-  createDefaultComposition,
+  createTasteComposition,
   DEFAULT_REGISTRY,
   readMotionUsage,
   resolveRecipeTiming,
@@ -17,7 +17,7 @@ const FAST = '{motion.duration.fast}';
 const OK_TRACK = { prop: 'opacity', from: 0, to: 1, duration: FAST };
 
 function projectWith(value: unknown, path = PATH) {
-  return { ...createDefaultComposition(), tokenOverrides: { [path]: { $type: 'motion.clip', $value: value } } };
+  return { ...createTasteComposition(), tokenOverrides: { [path]: { $type: 'motion.clip', $value: value } } };
 }
 
 function issuesFor(tracks: unknown, extra: Record<string, unknown> = {}) {
@@ -123,7 +123,7 @@ describe('recipe motion references', () => {
     return registry;
   };
   const issues = (recipe: SituationRecipe) =>
-    validateProject(registryWith(recipe), createDefaultComposition()).issues.map((i) => `${i.severity}:${i.path}`);
+    validateProject(registryWith(recipe), createTasteComposition()).issues.map((i) => `${i.severity}:${i.path}`);
 
   it('accepts valid references and reports broken, wrong-type and circular ones', () => {
     expect(
@@ -179,7 +179,7 @@ describe('recipe motion references', () => {
   });
 
   it('does not hang or throw when resolving broken links', () => {
-    const ds = composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition());
+    const ds = composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition());
     const broken = recipeWith({}, [{ ...SFX, startAfterTrack: 'late' }, { ...SFX, id: 'late', startAfterTrack: 'sfx' }]);
     expect(() => resolveRecipeTiming(broken, ds)).not.toThrow();
   });
@@ -189,7 +189,7 @@ describe('recipe motion references', () => {
       { ...POSE, clipToken: '{motion.clip.enter.rise}', durationToken: '{motion.duration.dramatic}' },
     ]);
     const registry = registryWith(recipe);
-    const spec = createDefaultComposition();
+    const spec = createTasteComposition();
     const ds = composeDesignSystem(registry, spec);
     const traced = traceBoundTokens(registry, ds, 'none', { kind: 'point', x: 0, y: 0, hitNodeIds: [] }, {
       frozenAtMs: 0, totalDurationMs: 100, seed: 1, recipeId: 'probe', activeTracksAtMoment: [],

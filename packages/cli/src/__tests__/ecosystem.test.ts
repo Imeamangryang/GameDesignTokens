@@ -23,20 +23,15 @@ afterEach(() => {
 });
 
 describe('@gdt/cli, @gdt/handoff & @gdt/mcp — Agent-First Ecosystem', () => {
-  it('runs full CLI workflow headlessly: recommend -> tweak -> set-token -> add-compound -> export -> handoff', async () => {
+  it('runs full CLI workflow headlessly: tweak -> set-token -> add-compound -> export -> handoff', async () => {
     const cwd = createTempWorkspace();
     const logs: string[] = [];
     const stdout = (m: string) => logs.push(m);
 
-    const code1 = await runCli(['recommend', '다크 판타지 소울라이크 액션 RPG', '--apply'], {
-      cwd,
-      stdout,
-    });
-    expect(code1).toBe(0);
-    expect(existsSync(join(cwd, 'gdt.project.json'))).toBe(true);
-
     const code2 = await runCli(['tweak', '--juice', '0.72', '--weight', '0.80'], { cwd, stdout });
     expect(code2).toBe(0);
+    expect(existsSync(join(cwd, 'gdt.project.json'))).toBe(true);
+    expect(await runCli(['tweak', '--palette', 'old'], { cwd, stdout, stderr: stdout })).toBe(1);
 
     // Per-token OKLCH override via CLI
     const codeToken = await runCli(
@@ -103,7 +98,7 @@ describe('@gdt/cli, @gdt/handoff & @gdt/mcp — Agent-First Ecosystem', () => {
     expect(existsSync(join(cwd, 'design-handoff', 'exports', 'gdt-tokens.uss'))).toBe(true);
   });
 
-  it('serves all 14 progressive-disclosure MCP JSON-RPC tools with zero API keys', () => {
+  it('serves all 13 progressive-disclosure MCP JSON-RPC tools with zero API keys', () => {
     const cwd = createTempWorkspace();
 
     const initResp = handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' }, cwd);
@@ -111,25 +106,26 @@ describe('@gdt/cli, @gdt/handoff & @gdt/mcp — Agent-First Ecosystem', () => {
 
     const toolsResp = handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, cwd);
     const tools = (toolsResp?.result as { tools: Array<{ name: string }> }).tools;
-    expect(tools.length).toBe(14);
+    expect(tools.length).toBe(13);
     expect(tools.some((t) => t.name === 'audit_token_maturity')).toBe(true);
 
-    const recResp = handleMcpRequest(
+    const tweakResp = handleMcpRequest(
       {
         jsonrpc: '2.0',
         id: 3,
         method: 'tools/call',
-        params: {
-          name: 'recommend_style',
-          arguments: { prompt: '아늑한 수첩 종이 탐험 어드벤처', applyToWorkspace: true },
-        },
+        params: { name: 'tweak_vibe_macros', arguments: { vibeMacros: { juiceIntensity: 0.7 } } },
       },
       cwd
     );
-    expect(recResp?.error).toBeUndefined();
+    expect(tweakResp?.error).toBeUndefined();
+    expect(JSON.parse(readFileSync(join(cwd, 'gdt.project.json'), 'utf8')).vibeMacros).toMatchObject({
+      sharpness: 0.5,
+      juiceIntensity: 0.7,
+    });
     expect(existsSync(join(cwd, 'gdt.project.json'))).toBe(true);
 
-    // Override a token via MCP (contrast-safe warm ink accent on light ticket parchment)
+    // Override a token via MCP (contrast-safe warm accent on the default dark surface)
     const overrideResp = handleMcpRequest(
       {
         jsonrpc: '2.0',
@@ -139,7 +135,7 @@ describe('@gdt/cli, @gdt/handoff & @gdt/mcp — Agent-First Ecosystem', () => {
           name: 'set_token_override',
           arguments: {
             tokenPath: 'color.accent.primary',
-            value: { l: 0.42, c: 0.14, h: 38 },
+            value: { l: 0.78, c: 0.14, h: 38 },
           },
         },
       },

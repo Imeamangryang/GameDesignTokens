@@ -1,7 +1,7 @@
 /**
  * @gdt/core — Workspace Custom Registry Overlay & Pre-Commit Custom Widget/Screen Validator
  * Enables AI Agents & Studio users to author genre-specific CompoundComponentDefs, ScreenSpecs,
- * SituationRecipes, and ThemeArchetypes while strictly enforcing the 10-Rule Zero-Literal Validator.
+ * and SituationRecipes while strictly enforcing the 10-Rule Zero-Literal Validator.
  */
 
 import type {
@@ -20,12 +20,10 @@ export function createEmptyRegistryOverlay(): RegistryOverlay {
     compounds: {},
     screens: {},
     recipes: {},
-    themes: {},
-    axes: {},
   };
 }
 
-/** Immutably merges custom workspace screens, compounds, recipes, themes, and axes onto a base registry */
+/** Immutably merges custom workspace screens, compounds and recipes onto a base registry */
 export function mergeRegistryOverlay(
   base: GdtRegistry,
   overlay?: RegistryOverlay | null
@@ -33,14 +31,6 @@ export function mergeRegistryOverlay(
   if (!overlay) return base;
   return {
     ...base,
-    axes: {
-      ...base.axes,
-      ...(overlay.axes ?? {}),
-    },
-    themes: {
-      ...base.themes,
-      ...(overlay.themes ?? {}),
-    },
     recipes: {
       ...base.recipes,
       ...(overlay.recipes ?? {}),

@@ -7,7 +7,7 @@ import {
   collectScreenComponentStyles,
   componentStylePathForNode,
   composeDesignSystem,
-  createDefaultComposition,
+  createTasteComposition,
   DEFAULT_REGISTRY,
   mergeComponentStyle,
   resolveComponentStyle,
@@ -24,11 +24,11 @@ const OK = {
 };
 
 const token = (value: unknown) => ({ $type: 'component.style', $value: value });
-const specWith = (overrides: Record<string, unknown>) => ({ ...createDefaultComposition(), tokenOverrides: overrides });
+const specWith = (overrides: Record<string, unknown>) => ({ ...createTasteComposition(), tokenOverrides: overrides });
 const composeWith = (overrides: Record<string, unknown>) => composeDesignSystem(DEFAULT_REGISTRY, specWith(overrides));
 
 describe('resolveComponentStyle', () => {
-  const ds = composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition());
+  const ds = composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition());
 
   it('inherits through extends and reports the tokens used', () => {
     const style = resolveComponentStyle(ds, 'component.buttonPrimary')!;
@@ -173,10 +173,10 @@ describe('component style rules', () => {
     expect(report.issues.map((i) => `${i.severity}:${i.rule}:${i.path}`)).toEqual(['warning:token-naming:component.shopRow']);
   });
 
-  it.each(Object.keys(DEFAULT_REGISTRY.themes))('theme %s has no errors or warnings', (themeId) => {
-    const report = validateProject(DEFAULT_REGISTRY, createDefaultComposition(themeId));
+  it('has no errors or warnings in a new project', () => {
+    const report = validateProject(DEFAULT_REGISTRY, createTasteComposition());
     expect([report.errorCount, report.warningCount]).toEqual([0, 0]);
-    const { tokens } = composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition(themeId));
+    const { tokens } = composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition());
     expect(Object.keys(tokens).filter((p) => !isTokenValueWellFormed(tokens[p].type, tokens[p].resolvedValue))).toEqual([]);
   });
 });

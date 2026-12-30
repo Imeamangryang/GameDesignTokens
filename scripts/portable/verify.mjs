@@ -89,7 +89,8 @@ async function edit({root,ws,run,screen}) {
 async function files({root,ws,project,run,screen}) {
   await run(['init','다시'],false);
   await run(['tweak','--palette','old'],false);
-  for (const gone of ['example','concepts','serve','import']) await run([gone],false);
+  for (const gone of ['example','concepts','serve','import','recommend','compose']) await run([gone],false);
+  await run(['list','themes'],false);
   await run(['scaffold','--screens','route,inventory,new-screen,by-hand']);
   await run(['scaffold','--screens','con'],false);
   assert.equal(json(project).plannedScreens[2].id,'new-screen');

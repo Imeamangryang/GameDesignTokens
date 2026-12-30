@@ -44,17 +44,7 @@ writeJson('core/ergonomics.json', DEFAULT_REGISTRY.ergonomicsProfiles);
 writeJson('core/scripts.json', DEFAULT_REGISTRY.scriptProfiles);
 writeJson('core/audio-rules.json', DEFAULT_REGISTRY.audioRules);
 writeJson('core/sound-events.json', DEFAULT_REGISTRY.soundEvents);
-writeJson('core/synth-patches.json', DEFAULT_REGISTRY.synthPatches);
 
-for (const [id, axis] of Object.entries(DEFAULT_REGISTRY.axes)) {
-  writeJson(`axes/${axis.axis}/${id}.json`, axis);
-}
-for (const [id, theme] of Object.entries(DEFAULT_REGISTRY.themes)) {
-  writeJson(`themes/${id}.json`, theme);
-}
-for (const [id, bp] of Object.entries(DEFAULT_REGISTRY.blueprints)) {
-  writeJson(`blueprints/${id}.json`, bp);
-}
 for (const [id, rec] of Object.entries(DEFAULT_REGISTRY.recipes)) {
   writeJson(`recipes/${id}.json`, rec);
 }
@@ -190,6 +180,7 @@ writeJson('schemas/project.schema.json', {
   type: 'object',
   required: [
     'projectName',
+    'taste',
     'vibeMacros',
     'ergonomicsProfile',
     'localeScript',
@@ -198,7 +189,6 @@ writeJson('schemas/project.schema.json', {
     'selectedScreens',
     'tokenOverrides',
   ],
-  anyOf: [{ required: ['taste'] }, { required: ['baseTheme', 'axes'] }],
   properties: {
     taste: {
       type: 'object',
@@ -240,20 +230,6 @@ writeJson('schemas/project.schema.json', {
       additionalProperties: { type: 'array', items: { type: 'string' }, uniqueItems: true },
     },
     projectName: { type: 'string', minLength: 1 },
-    blueprintId: { type: 'string', enum: Object.keys(DEFAULT_REGISTRY.blueprints) },
-    baseTheme: { type: 'string', enum: Object.keys(DEFAULT_REGISTRY.themes) },
-    axes: {
-      type: 'object',
-      required: ['palette', 'frame', 'typography', 'motion', 'audio', 'domains'],
-      properties: {
-        palette: { type: 'string' },
-        frame: { type: 'string' },
-        typography: { type: 'string' },
-        motion: { type: 'string' },
-        audio: { type: 'string' },
-        domains: { type: 'array', items: { type: 'string' } },
-      },
-    },
     vibeMacros: {
       type: 'object',
       required: ['sharpness', 'ornamentDensity', 'motionWeight', 'juiceIntensity', 'audioWarmth'],
@@ -577,5 +553,5 @@ if (removed.length > 0) {
 }
 
 console.log(
-  `[gdt] Synced registry JSON & 5 JSON Schemas -> ${Object.keys(DEFAULT_REGISTRY.themes).length} themes, ${Object.keys(DEFAULT_REGISTRY.axes).length} axes, ${Object.keys(DEFAULT_REGISTRY.recipes).length} recipes, ${Object.keys(DEFAULT_REGISTRY.compounds).length} compounds, ${Object.keys(DEFAULT_REGISTRY.screens).length} screens.`
+  `[gdt] Synced registry JSON & 5 JSON Schemas -> ${Object.keys(DEFAULT_REGISTRY.recipes).length} recipes, ${Object.keys(DEFAULT_REGISTRY.compounds).length} compounds, ${Object.keys(DEFAULT_REGISTRY.screens).length} screens.`
 );

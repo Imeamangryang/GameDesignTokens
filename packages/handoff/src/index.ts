@@ -69,8 +69,6 @@ function collectFocusableChecklist(node: ScreenNode, out: Array<{ id: string; ki
 
 function collectReferencedRecipes(registry: GdtRegistry, spec: ProjectCompositionSpec): string[] {
   const ids = new Set<string>(['ui.focusHover', 'ui.pressConfirm', 'flow.transition.shutter']);
-  const bp = spec.blueprintId ? registry.blueprints[spec.blueprintId] : undefined;
-  bp?.requiredRecipes.forEach((r) => ids.add(r));
 
   const walk = (n: ScreenNode) => {
     if (n.interaction?.hoverRecipeId) ids.add(n.interaction.hoverRecipeId);
@@ -106,18 +104,12 @@ export function generateCompactAgentContext(
 ): string {
   const ds = composeDesignSystem(registry, spec);
   const report = validateProject(registry, spec);
-  const theme = spec.baseTheme ? registry.themes[spec.baseTheme] : undefined;
-  const blueprint = spec.blueprintId ? registry.blueprints[spec.blueprintId] : undefined;
   const flow = buildScreenFlowGraph(registry, spec.selectedScreens);
 
   const lines: string[] = [
     `# Game Design Tokens — Agent Implementation Briefing: ${spec.projectName}`,
     '',
     `## 1. Aesthetic & Ergonomic Identity`,
-    ...(spec.axes && spec.baseTheme ? [
-      `- **Base Archetype**: \`${spec.baseTheme}\` (${theme?.name ?? spec.baseTheme} — ${theme?.tagline ?? ''})`,
-      `- **6-Axis Lock**: Palette=\`${spec.axes.palette}\` | Frame=\`${spec.axes.frame}\` | Typo=\`${spec.axes.typography}\` | Motion=\`${spec.axes.motion}\` | Audio=\`${spec.axes.audio}\``,
-    ] : []),
     ...(spec.taste ? [`- **Taste Settings**: \`${JSON.stringify(spec.taste)}\``] : []),
     `- **5 Vibe Macros**: Sharpness=${spec.vibeMacros.sharpness.toFixed(2)}, Ornament=${spec.vibeMacros.ornamentDensity.toFixed(2)}, Weight=${spec.vibeMacros.motionWeight.toFixed(2)}, Juice=${spec.vibeMacros.juiceIntensity.toFixed(2)}, AudioWarmth=${spec.vibeMacros.audioWarmth.toFixed(2)}`,
     `- **Form-Factor Ergonomics**: \`${ds.ergonomics.id}\` (Min Font: **${ds.ergonomics.minFontPx}px**, Min Hit Target: **${ds.ergonomics.minHitTargetPx}px**, HUD Max Aspect: **${ds.ergonomics.hudMaxAspectRatio}**)`,
@@ -125,18 +117,7 @@ export function generateCompactAgentContext(
     '',
   ];
 
-  if (blueprint) {
-    lines.push(`## 2. Genre Playbook Rules (${blueprint.name})`);
-    for (const rule of blueprint.designRules) {
-      lines.push(`- [MUST] ${rule}`);
-    }
-    for (const anti of blueprint.antiPatterns) {
-      lines.push(`- [FORBIDDEN] ${anti}`);
-    }
-    lines.push('');
-  }
-
-  lines.push(`## 3. Key Perceptual Color & Physics Tokens`);
+  lines.push(`## 2. Key Perceptual Color & Physics Tokens`);
   const keyColorPaths = [
     'color.surface.canvas',
     'color.surface.panel',
@@ -168,7 +149,7 @@ export function generateCompactAgentContext(
   const plannedScreens = getProjectPlannedScreens(spec, registry);
   const pendingScreens = getPendingScreens(spec, registry);
 
-  lines.push(`## 4. Project Screen Plan & Mockup Status (Planned: ${plannedScreens.length}, Ready: ${flow.screens.length}, Pending: ${pendingScreens.length})`);
+  lines.push(`## 3. Project Screen Plan & Mockup Status (Planned: ${plannedScreens.length}, Ready: ${flow.screens.length}, Pending: ${pendingScreens.length})`);
   if (pendingScreens.length > 0) {
     lines.push(`### Pending Screens (Author with current Design Tokens -> \`screens/<id>.html\`)`);
     for (const p of pendingScreens) {
@@ -197,13 +178,13 @@ export function generateCompactAgentContext(
 
   const maturity = auditTokenMaturity(registry, spec);
   const notPassing = maturity.criteria.filter((c) => c.status !== 'pass');
-  lines.push(`## 5. Implementation Guide & Token Maturity`);
+  lines.push(`## 4. Implementation Guide & Token Maturity`);
   lines.push(`- **Guide**: \`guide/README.md\` + \`guide/screens/<id>.md\` (structure as size rules, tokens by role, states, behavior table, overflow, choreography, acceptance criteria). Implement from the guide, not by eyeballing the mockup.`);
   lines.push(`- **Token Maturity**: \`${maturity.grade}\`${notPassing.length ? ` — open: ${notPassing.map((c) => `${c.label}(${c.detail})`).join(', ')}` : ''}`);
   lines.push(`- **Engine Files**: \`exports/*\` are token value reference files, not engine adapters.`);
   lines.push('');
 
-  lines.push(`## 6. Strict Implementation Guardrails`);
+  lines.push(`## 5. Strict Implementation Guardrails`);
   lines.push(`1. **Zero Hardcoded Literals**: Never hardcode hex colors, pixel paddings, or millisecond durations in UI widgets; bind strictly to \`tokens.resolved.json\`.`);
   lines.push(`2. **Deterministic Juice**: Drive animations from time-functions (\`evaluate(t)\`) rather than \`setTimeout\` chains so hitstop, pause, and rapid input interrupts never drift.`);
   lines.push(`3. **Dual-Encoded Accessibility**: Preserve icon + badgeShape + pattern alongside color for all rarity, elemental, and status indicators.`);

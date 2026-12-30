@@ -1,4 +1,4 @@
-import { composeDesignSystem, createDefaultComposition, DEFAULT_REGISTRY, type ResolvedDesignSystem } from '@gdt/core';
+import { composeDesignSystem, createTasteComposition, DEFAULT_REGISTRY, type ResolvedDesignSystem } from '@gdt/core';
 import { describe, expect, it } from 'vitest';
 import { collectPartTokenPaths, definedStates, listPartPaths } from '../component-parts.js';
 import { buildLabPartsCss, labReactionVars } from '../part-styles.js';
@@ -6,7 +6,7 @@ import { createInitialPlaygroundState } from '../state.js';
 import { LAB_GROUPS } from '../token-panel-view.js';
 import { renderInteractivePlaygroundHtml } from '../view.js';
 
-const ds = composeDesignSystem(DEFAULT_REGISTRY, createDefaultComposition());
+const ds = composeDesignSystem(DEFAULT_REGISTRY, createTasteComposition());
 
 /** 값의 모양은 그대로 두고 숫자와 글꼴 이름만 바꾼다 */
 function nudge(value: unknown): unknown {

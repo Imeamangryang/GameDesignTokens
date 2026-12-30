@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { composeDesignSystem, createDefaultComposition, DEFAULT_REGISTRY, resolveRecipeTiming, validateProject } from '@gdt/core';
-import type { PoseTrack, SituationRecipe } from '@gdt/schema';
+import { composeDesignSystem, createTasteComposition, DEFAULT_DESIGN_TASTE, DEFAULT_REGISTRY, resolveRecipeTiming, validateProject } from '@gdt/core';
+import type { DesignTaste, PoseTrack, ProjectCompositionSpec, SituationRecipe } from '@gdt/schema';
 import { evaluateRecipeAtTime, getRecipeTotalDurationMs, MasterClock } from '../index.js';
 
-const THEMES = Object.keys(DEFAULT_REGISTRY.themes);
+/** Tastes that push the tokens a clip or recipe depends on in opposite directions. */
+const TASTES: Record<string, Partial<DesignTaste>> = {
+  default: {},
+  slow: { motionSpeed: 0.6, bounce: 0 },
+  quick: { motionSpeed: 1.6, bounce: 0.9 },
+  stepped: { motionSteps: 8, silhouette: 'rect' },
+};
+const projectWith = (taste: string): ProjectCompositionSpec => ({
+  ...createTasteComposition(),
+  taste: { ...DEFAULT_DESIGN_TASTE, ...TASTES[taste] },
+});
 /** Opacity each recipe must end on. */
 const END_OPACITY: Record<string, number> = {
   'ui.modalClose': 0,
@@ -18,8 +28,8 @@ const END_OPACITY: Record<string, number> = {
 const NEW_RECIPES = Object.keys(END_OPACITY).map((id) => [id, DEFAULT_REGISTRY.recipes[id]] as const);
 const recipe = (id: string): SituationRecipe => DEFAULT_REGISTRY.recipes[id];
 
-const compose = (theme = 'graphite', motionWeight = 0.5, tokenOverrides = {}) => {
-  const spec = createDefaultComposition(theme);
+const compose = (taste = 'default', motionWeight = 0.5, tokenOverrides = {}) => {
+  const spec = projectWith(taste);
   return composeDesignSystem(DEFAULT_REGISTRY, { ...spec, tokenOverrides, vibeMacros: { ...spec.vibeMacros, motionWeight } });
 };
 const ds = compose();
@@ -27,9 +37,8 @@ const lastTrackEnd = (r: SituationRecipe, system = ds) =>
   Math.max(...resolveRecipeTiming(r, system).tracks.map((t) => t.startMs + t.durationMs));
 
 describe('token-timed recipes', () => {
-  it('validate with 0 errors and 0 warnings in all 12 themes', () => {
-    expect(THEMES).toHaveLength(12);
-    for (const theme of THEMES) expect(validateProject(DEFAULT_REGISTRY, createDefaultComposition(theme)).issues, theme).toEqual([]);
+  it('validate with 0 errors and 0 warnings in every taste', () => {
+    for (const taste of Object.keys(TASTES)) expect(validateProject(DEFAULT_REGISTRY, projectWith(taste)).issues, taste).toEqual([]);
   });
 
   it.each(NEW_RECIPES)('%s takes every time from an existing token and says when to use it', (id, r) => {
@@ -52,21 +61,21 @@ describe('token-timed recipes', () => {
   it.each(NEW_RECIPES)('%s keeps its fallback durationMs equal to the foundation timing', (_id, r) => {
     const foundation = (DEFAULT_REGISTRY.coreTokens.motion as { duration: Record<string, object> }).duration;
     const overrides = Object.fromEntries(Object.entries(foundation).map(([name, token]) => [`motion.duration.${name}`, token]));
-    const base = resolveRecipeTiming(r, compose('graphite', 0.5, overrides));
+    const base = resolveRecipeTiming(r, compose('default', 0.5, overrides));
     r.tracks.forEach((track, i) => expect(track.durationMs, track.id).toBe(base.tracks[i].durationMs));
   });
 
-  it.each(NEW_RECIPES)('%s ends in its expected state in every theme', (id, r) => {
-    for (const theme of THEMES) {
-      const themed = compose(theme);
+  it.each(NEW_RECIPES)('%s ends in its expected state in every taste', (id, r) => {
+    for (const taste of Object.keys(TASTES)) {
+      const themed = compose(taste);
       const end = evaluateRecipeAtTime(r, themed, getRecipeTotalDurationMs(r, themed)).pose;
-      expect(end.opacity, theme).toBeCloseTo(END_OPACITY[id], 5);
+      expect(end.opacity, taste).toBeCloseTo(END_OPACITY[id], 5);
       if (END_OPACITY[id] === 1) expect(end).toMatchObject({ x: 0, y: 0, scaleX: 1, scaleY: 1, rotateDeg: 0 });
     }
   });
 
   it.each(NEW_RECIPES)('%s gets longer as motionWeight rises', (_id, r) => {
-    const totals = [0, 0.5, 1].map((w) => lastTrackEnd(r, compose('graphite', w)));
+    const totals = [0, 0.5, 1].map((w) => lastTrackEnd(r, compose('default', w)));
     expect(totals[0]).toBeLessThan(totals[1]);
     expect(totals[1]).toBeLessThan(totals[2]);
   });

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "MIT",
   "private": true,
-  "description": "Genre-spanning Game Design Tokens, Harmony Preset Composer, Game-Native Screen Mockups, Spatiotemporal Feedback Studio, and Agent-First CLI/MCP/Skill ecosystem",
+  "description": "Genre-spanning Game Design Tokens, Game-Native Screen Mockups, Spatiotemporal Feedback Studio, and Agent-First CLI/MCP/Skill ecosystem",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"

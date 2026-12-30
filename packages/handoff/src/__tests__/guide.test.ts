@@ -4,7 +4,7 @@ import {
   addFeedbackItem,
   auditTokenMaturity,
   composeDesignSystem,
-  createDefaultComposition,
+  createTasteComposition,
   createEmptyFeedbackDoc,
   findValueNamedSegment,
   formatFeedbackForAgent,
@@ -92,7 +92,7 @@ function settingsScreen(withBehavior: boolean): ScreenSpec {
 
 function setup(withBehavior: boolean): { registry: GdtRegistry; spec: ProjectCompositionSpec } {
   const registry = mergeRegistryOverlay(DEFAULT_REGISTRY, { screens: { 'settings-screen': settingsScreen(withBehavior) } });
-  const spec = createDefaultComposition('graphite', 'action-rpg', 'GuideTest');
+  const spec = createTasteComposition('GuideTest');
   spec.selectedScreens = ['settings-screen'];
   return { registry, spec };
 }

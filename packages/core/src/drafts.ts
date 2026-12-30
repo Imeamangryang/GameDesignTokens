@@ -1106,7 +1106,7 @@ export function draftToProjectSpec(
   baseProject: ProjectCompositionSpec,
   draft: ConceptDraft
 ): ProjectCompositionSpec {
-  const { baseTheme, axes, authoredDesign, ...rest } = baseProject;
+  const { authoredDesign, ...rest } = baseProject;
   return {
     ...rest,
     taste: pillarsToDesignTaste(draft.pillars, baseProject.taste),
@@ -1150,7 +1150,7 @@ export function materializeDraftSelectionToProject(
         }
       : baseProject.conceptStyleReference;
 
-  const { baseTheme, axes, authoredDesign, ...rest } = baseProject;
+  const { authoredDesign, ...rest } = baseProject;
   return {
     ...rest,
     taste: pillarsToDesignTaste(mixed, baseProject.taste),

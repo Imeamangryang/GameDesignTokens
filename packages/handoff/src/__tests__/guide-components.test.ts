@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScreenSpec } from '@gdt/schema';
-import { cloneDefaultRegistry, composeDesignSystem, createDefaultComposition } from '@gdt/core';
+import { cloneDefaultRegistry, composeDesignSystem, createTasteComposition } from '@gdt/core';
 import { exportTargetTokens } from '../exporters.js';
 import { renderComponentStateGuide } from '../guide-components.js';
 
@@ -9,7 +9,7 @@ function guideFor(children: unknown[]) {
   registry.screens.probe = {
     id: 'probe', name: 'probe', acts: [], fixtures: { standard: {} }, root: { id: 'root', kind: 'SafeZone', children },
   } as unknown as ScreenSpec;
-  const ds = composeDesignSystem(registry, createDefaultComposition());
+  const ds = composeDesignSystem(registry, createTasteComposition());
   return { ds, text: renderComponentStateGuide(registry, ds, 'probe').join('\n') };
 }
 
@@ -34,7 +34,7 @@ describe('renderComponentStateGuide', () => {
   it('keeps markup out of the CSS export and gives every script its own variable names', () => {
     const style = { extends: '{component.button}' };
     const css = exportTargetTokens(cloneDefaultRegistry(), {
-      ...createDefaultComposition(),
+      ...createTasteComposition(),
       tokenOverrides: {
         'motion.duration.fast': { value: '1ms}</style><img src=x>', unit: 'ms' },
         'typography.family.ui': ['x}</style>'],
@@ -48,7 +48,7 @@ describe('renderComponentStateGuide', () => {
 
   it('keeps the value exports valid: CSS links slots to tokens, engine files skip the type', () => {
     const registry = cloneDefaultRegistry();
-    const files = Object.fromEntries(exportTargetTokens(registry, createDefaultComposition(), 'all').map((f) => [f.target, f.content]));
+    const files = Object.fromEntries(exportTargetTokens(registry, createTasteComposition(), 'all').map((f) => [f.target, f.content]));
     expect(files['web-css']).toContain('--gdt-component-button-normal-background: var(--gdt-color-surface-card);');
     for (const [, name] of files['web-css'].matchAll(/--gdt-component-[\w-]+: var\((--[\w-]+)\)/g)) {
       expect(files['web-css']).toContain(`  ${name}: `);

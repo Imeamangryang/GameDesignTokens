@@ -39,14 +39,13 @@ export function applyAuthoredDesign(
   base: ProjectCompositionSpec,
   authoredDesign: AuthoredDesign
 ): ProjectCompositionSpec {
-  const { baseTheme, axes, ...rest } = live;
   const editedMeanwhile = Object.entries(live.tokenOverrides ?? {}).filter(
     ([path, value]) => JSON.stringify(value) !== JSON.stringify(before.tokenOverrides?.[path])
   );
   const sounds = live.authoredDesign?.sounds;
   const stillSet = Object.entries(base.tokenOverrides ?? {}).filter(([path]) => path in (live.tokenOverrides ?? {}));
   return {
-    ...rest,
+    ...live,
     taste: base.taste,
     vibeMacros: base.vibeMacros,
     conceptStyleReference: base.conceptStyleReference,
