@@ -18,6 +18,8 @@ const MAX_HEIGHT = 8 * PAGE_HEIGHT;
 const BACKDROP = '#5b5f66';
 /** A script can log something new in every frame */
 const MAX_CONSOLE_ISSUES = 50;
+/** The software renderer says this when a picture is taken of a page with WebGL: nothing the page did */
+const PICTURE_NOISE = /GL Driver Message \(OpenGL, Performance, .*GPU stall due to ReadPixels/;
 const FONT_HOSTS = new Set([
   'fonts.googleapis.com',
   'fonts.gstatic.com',
@@ -228,6 +230,7 @@ function createScreenCapture({ app, BrowserWindow, session, openInput = openElec
     };
     const onConsole = (event) => {
       const text = String(event.message || '');
+      if (PICTURE_NOISE.test(text)) return;
       if (/^Uncaught|^\[GDT Screen JS\]/.test(text)) addIssue('error', `스크립트 오류: ${text.slice(0, 300)}`);
       // Electron itself warns about the page around the frame
       else if (reportConsole && event.frame?.parent !== null && (event.level === 'warning' || event.level === 'error')) addIssue('console', text);
