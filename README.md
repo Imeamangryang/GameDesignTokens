@@ -1,5 +1,7 @@
 # Game Design Tokens
 
+**한국어** | [English](README.en.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
+
 **AI에게 말하면 게임 UI 시안부터 화면 목업, 구현 가이드까지 만들어 주는 도구입니다.**
 
 ![GDT로 만든 메인 게임플레이 HUD 화면](docs/images/hud.jpg)
