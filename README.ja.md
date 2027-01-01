@@ -92,9 +92,16 @@ AIが制作の流れを案内し、参考画像があるかを尋ねます。答
 
 **1つの画面だけを見せたいです。** 「共有用のファイルにして」と伝えると、画像やサウンドまで含んだ1つのHTMLファイルを作ります。
 
-**Windowsアプリとして使いたいです。** `npm run build:exe`を実行すると、`release/GameDesignTokensStudio-Portable.exe`ができます。この方法では、PCにインストール済みのAI CLIを使います。
+**Windowsアプリとして使いたいです。** [実行ファイルをダウンロード](https://github.com/Imeamangryang/GameDesignTokens/releases/latest/download/GameDesignTokensStudio-Portable.exe)して開いてください。自分でビルドする場合は`npm run build:exe`を実行すると、`release/GameDesignTokensStudio-Portable.exe`ができます。どちらの場合も、PCにAI CLIがインストールされている必要があります。
 
 **別のフォルダーでも使いたいです。** `npm run build:skill`で`exports/game-design-tokens/`を作り、AIのスキルフォルダーに入れてください。その後は「○○ゲームのUIを作って」と言うだけで使えます。
+
+## ご意見・ご感想
+
+使ってみたら、GitHub Discussionsで教えてください。
+
+- [作った画面を見せる](https://github.com/Imeamangryang/GameDesignTokens/discussions/new?category=show-and-tell)
+- [つまずいたところを伝える](https://github.com/Imeamangryang/GameDesignTokens/discussions/new?category=q-a)
 
 ## もっと詳しく
 

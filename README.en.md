@@ -92,9 +92,16 @@ Each screen's structure, states, behavior and acceptance criteria are written up
 
 **I want to show someone just one screen.** Say "make a file I can share" and you'll get a single HTML file with the images and sounds included.
 
-**I want to use it as a Windows app.** Run `npm run build:exe` to create `release/GameDesignTokensStudio-Portable.exe`. This version uses an AI CLI installed on your PC.
+**I want to use it as a Windows app.** [Download the app](https://github.com/Imeamangryang/GameDesignTokens/releases/latest/download/GameDesignTokensStudio-Portable.exe) and open it. To build it yourself, run `npm run build:exe`, which creates `release/GameDesignTokensStudio-Portable.exe`. Either way, you need an AI CLI installed on your PC.
 
 **I want to use it in other folders.** Run `npm run build:skill` to create `exports/game-design-tokens/`, then put that folder in your AI's skills folder. After that, just say "make a UI for my [genre] game."
+
+## Leave feedback
+
+If you've tried GDT, let us know on GitHub Discussions.
+
+- [Show a screen you made](https://github.com/Imeamangryang/GameDesignTokens/discussions/new?category=show-and-tell)
+- [Tell us where you got stuck](https://github.com/Imeamangryang/GameDesignTokens/discussions/new?category=q-a)
 
 ## Learn more
 

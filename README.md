@@ -90,9 +90,16 @@ AI가 만드는 순서를 소개하고 참고할 이미지가 있는지 묻습�
 
 **화면 하나만 보여주고 싶어요.** "공유용 파일로 만들어줘"라고 하면 이미지와 소리까지 담긴 HTML 파일 하나를 만듭니다.
 
-**Windows 프로그램으로 쓰고 싶어요.** `npm run build:exe`를 실행하면 `release/GameDesignTokensStudio-Portable.exe`가 생깁니다. 이 방식은 PC에 설치된 AI CLI를 사용합니다.
+**Windows 프로그램으로 쓰고 싶어요.** [실행 파일을 내려받아](https://github.com/Imeamangryang/GameDesignTokens/releases/latest/download/GameDesignTokensStudio-Portable.exe) 여세요. 직접 빌드하려면 `npm run build:exe`를 실행하세요. `release/GameDesignTokensStudio-Portable.exe`가 생깁니다. 어느 쪽이든 PC에 AI CLI가 설치되어 있어야 합니다.
 
 **다른 폴더에서도 쓰고 싶어요.** `npm run build:skill`로 `exports/game-design-tokens/`를 만들어 AI의 스킬 폴더에 넣으세요. 그 뒤로는 "○○ 게임 UI 만들어줘"라고만 하면 됩니다.
+
+## 의견 남기기
+
+써 보셨다면 GitHub Discussions에 알려 주세요.
+
+- [만든 화면 보여주기](https://github.com/Imeamangryang/GameDesignTokens/discussions/new?category=show-and-tell)
+- [막힌 곳 알려주기](https://github.com/Imeamangryang/GameDesignTokens/discussions/new?category=q-a)
 
 ## 더 보기
 

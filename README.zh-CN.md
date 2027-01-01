@@ -92,9 +92,16 @@ AI 会根据选定的设计方案，制作颜色、字体、间距、动效和�
 
 **只想给别人看一个界面。** 只需告诉 AI“做成可分享的文件”，它就会生成一个内嵌图片和声音的单个 HTML 文件。
 
-**想作为 Windows 程序使用。** 运行 `npm run build:exe`，即可生成 `release/GameDesignTokensStudio-Portable.exe`。这种方式会使用电脑上已安装的 AI CLI。
+**想作为 Windows 程序使用。** [下载程序](https://github.com/Imeamangryang/GameDesignTokens/releases/latest/download/GameDesignTokensStudio-Portable.exe)后打开即可。如需自行构建，请运行 `npm run build:exe`，生成 `release/GameDesignTokensStudio-Portable.exe`。无论哪种方式，电脑上都需要已安装 AI CLI。
 
 **想在其他文件夹中使用。** 运行 `npm run build:skill` 生成 `exports/game-design-tokens/`，并将它放入 AI 的技能文件夹。之后只需说“帮我制作 XX 游戏的 UI”即可。
+
+## 留下反馈
+
+如果你试用过，欢迎在 GitHub Discussions 告诉我们。
+
+- [展示你制作的界面](https://github.com/Imeamangryang/GameDesignTokens/discussions/new?category=show-and-tell)
+- [说说你在哪里卡住了](https://github.com/Imeamangryang/GameDesignTokens/discussions/new?category=q-a)
 
 ## 了解更多
 
